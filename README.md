@@ -19,17 +19,54 @@ sleep_experts.py           low-rank experts and router added to the MLPs; probe 
 sleep_stage1.py            Sleep Stage 1: memory consolidation
 sleep_stage2.py            Sleep Stage 2: dreaming
 run_*.sbatch               Slurm jobs for the Explorer cluster, one per script
+requirements.txt           Python packages for the scripts and the notebooks
 ```
 
 Run outputs (`results/`, `runs/`, `logs/`) are not in the repository.
 
-## Requirements
+## Requirements and installation
 
-- An NVIDIA GPU with bfloat16 support. The scripts were run on an H200 or A100.
-- Python with CUDA-enabled PyTorch, `transformers` 4.51 or newer (needed for Qwen3), `datasets` and `accelerate`.
-- The notebooks also need `pandas`, `matplotlib` and a Jupyter kernel.
+You need an NVIDIA GPU with bfloat16 support. The scripts were run on an H200 or A100.
 
-On Explorer, the Slurm jobs load `anaconda3/2024.06` and `cuda/12.8.0` and activate the conda env `~/envs/pydl`. Change those lines in the `.sbatch` files if your setup is different.
+The Python packages are listed in `requirements.txt`:
+
+| Used by | Packages |
+|---|---|
+| Scripts | `torch`, `transformers`, `datasets` |
+| Notebooks | the same, plus `accelerate` (for `device_map="auto"`), `pandas`, `matplotlib`, `ipykernel` |
+
+Only `transformers` has a minimum version: Qwen3 needs 4.51.0 or newer, and older versions fail with `KeyError: 'qwen3'` ([Qwen3-4B model card](https://huggingface.co/Qwen/Qwen3-4B)).
+
+### On Explorer (scripts)
+
+The Slurm jobs load `anaconda3/2024.06` and `cuda/12.8.0` and activate the conda env `~/envs/pydl`. To create that env, clone the repository (step 1 of [Running on Explorer](#running-on-explorer)), then run this on the login node from inside the repository folder:
+
+```bash
+module load anaconda3/2024.06
+eval "$(conda shell.bash hook)"
+conda create -y -p ~/envs/pydl python=3.12
+conda activate ~/envs/pydl
+pip install -r requirements.txt
+```
+
+On Linux, `pip` installs PyTorch with CUDA included, so no extra step is needed. If you use an env somewhere else, change the `conda activate` line in the `.sbatch` files.
+
+### Locally (notebooks)
+
+On Windows, `pip install torch` gives a CPU-only build, so install the CUDA build first. Get the right command for your system from [pytorch.org](https://pytorch.org/get-started/locally/). For CUDA 12.8 it is:
+
+```powershell
+conda create -y -n qwen3-bench python=3.12
+conda activate qwen3-bench
+pip install torch --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt
+```
+
+`pip install -r requirements.txt` keeps the CUDA build that's already installed. Then open a notebook in VS Code and pick this env as the kernel. To use Jupyter in the browser instead, also run `pip install jupyterlab`.
+
+### Versions used
+
+`gsm8k_comparison.ipynb` was run with Python 3.12.15, PyTorch 2.10.0 (CUDA 12.8 build), transformers 5.22.2, datasets 5.1.0 and accelerate 1.15.0. The versions in `~/envs/pydl` on Explorer, where the scripts ran, weren't recorded.
 
 ## Baseline notebooks
 
@@ -77,6 +114,7 @@ The model card says not to use greedy decoding, so runs are sampled. A different
    ```bash
    cd ~/sleep-inspired-continual-learning && mkdir -p logs
    ```
+   If `~/envs/pydl` doesn't exist yet, create it now (see [On Explorer (scripts)](#on-explorer-scripts)).
 3. Run a quick test first: 2 problems with short answers, about 10 minutes:
    ```bash
    sbatch --time=00:30:00 run_aime24.sbatch --limit 2 --max-new-tokens 2048 --run-name smoke

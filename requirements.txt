@@ -1,0 +1,14 @@
+# Python packages for this project. Install with:  pip install -r requirements.txt
+# On Windows, install a CUDA build of PyTorch first (see README, "Requirements and installation").
+# Only transformers has a minimum version: Qwen3 needs 4.51.0 or newer (Qwen3-4B model card).
+
+# Scripts: aime24_eval.py, aime25_eval.py, sleep_experts.py, sleep_stage1.py, sleep_stage2.py
+torch
+transformers>=4.51.0
+datasets
+
+# Baseline notebooks (Benchmark_notebooks/)
+accelerate    # needed for device_map="auto"
+pandas
+matplotlib
+ipykernel
