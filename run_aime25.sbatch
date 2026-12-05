@@ -1,6 +1,7 @@
 #!/bin/bash
 # =============================================================================
-# Qwen3-4B on AIME 2025. Submit from inside the CS5130_Qwen folder on Explorer:
+# Qwen3-4B on AIME 2025.
+# Submit from inside the sleep-inspired-continual-learning folder on Explorer:
 #
 #   mkdir -p logs
 #   sbatch --time=00:30:00 run_aime25.sbatch --limit 2 --max-new-tokens 2048 --run-name smoke

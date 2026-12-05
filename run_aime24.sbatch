@@ -1,6 +1,7 @@
 #!/bin/bash
 # =============================================================================
-# Qwen3-4B on AIME 2024. Submit from inside the CS5130_Qwen folder on Explorer:
+# Qwen3-4B on AIME 2024.
+# Submit from inside the sleep-inspired-continual-learning folder on Explorer:
 #
 #   mkdir -p logs
 #   sbatch run_aime24.sbatch                                   # full run, H200

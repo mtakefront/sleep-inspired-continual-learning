@@ -69,10 +69,13 @@ The model card says not to use greedy decoding, so runs are sampled. A different
 
 ### Running on Explorer
 
-1. Put the code in your Explorer home directory: `git clone` this repository, or upload the folder with OnDemand **Files → Upload** or `scp`.
-2. From the Explorer login node, go into the folder and create the log folder. Slurm writes the job logs there, and jobs fail without it.
+1. From the Explorer login node, clone the repository into your home directory. You can also upload the folder with OnDemand **Files → Upload** or `scp`.
    ```bash
-   cd ~/<repo-folder> && mkdir -p logs
+   cd ~ && git clone https://github.com/mtakefront/sleep-inspired-continual-learning.git
+   ```
+2. Go into the folder and create the log folder. Slurm writes the job logs there, and jobs fail without it.
+   ```bash
+   cd ~/sleep-inspired-continual-learning && mkdir -p logs
    ```
 3. Run a quick test first: 2 problems with short answers, about 10 minutes:
    ```bash

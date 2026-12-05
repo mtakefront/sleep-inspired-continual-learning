@@ -1,7 +1,8 @@
 #!/bin/bash
 # =============================================================================
 # Sleep Stage 2 (dreaming) for Qwen3-4B, starting from the Stage 1 experts.
-# Submit from CS5130_Qwen on Explorer after Stage 1 has finished:
+# After Stage 1 has finished, submit from inside the sleep-inspired-continual-learning
+# folder on Explorer:
 #
 #   mkdir -p logs
 #   sbatch --time=01:00:00 run_sleep_stage2.sbatch --rounds 1 --tasks-per-round 2 --dreams 3 \

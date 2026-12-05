@@ -1,6 +1,7 @@
 #!/bin/bash
 # =============================================================================
-# Sleep Stage 1 (memory consolidation) for Qwen3-4B. Submit from CS5130_Qwen on Explorer:
+# Sleep Stage 1 (memory consolidation) for Qwen3-4B.
+# Submit from inside the sleep-inspired-continual-learning folder on Explorer:
 #
 #   mkdir -p logs
 #   sbatch --time=00:45:00 run_sleep_stage1.sbatch --steps 2 --batch-size 4 --gen-len 256 --run-name sleep_smoke
