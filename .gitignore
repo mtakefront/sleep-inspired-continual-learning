@@ -1,0 +1,13 @@
+results/
+runs/
+logs/
+*.pt
+*.safetensors
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+.vscode/
+desktop.ini
+Thumbs.db
+.DS_Store
