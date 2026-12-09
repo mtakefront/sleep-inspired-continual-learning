@@ -13,9 +13,10 @@ This project has three parts:
 | **C** BF16 Sleep | BF16 | Stage 2 experts, FP32 compute |
 | **D** W8A8 Sleep | W8A8 INT8 | Stage 2 experts, FP32 compute |
 
-Two benchmark protocols were run. **Their numbers are not comparable with each other** (see [Protocols](#the-two-int8-benchmark-protocols)):
-- **Desktop:** RTX 4070 Ti SUPER, 6,144 new tokens, batch 1, CUDA Graph decode, configs A/B/C/D.
-- **Explorer H200:** 32,768 total context tokens, batch 19, batched eager `model.generate`, configs B and D.
+The local and cluster benchmarks use separate protocols.
+
+- **Local:** 6,144 new tokens, batch size 1, CUDA Graph decode, configs A/B/C/D.
+- **Cluster:** 32,768 total context tokens, batch sizes 19 and 11, batched eager `model.generate`, configs B and D.
 
 ## Repository layout
 
@@ -37,21 +38,21 @@ quantization/
 benchmarking/
   evaluation/                     existing AIME 2024 / 2025 evaluation (aime24_eval.py, aime25_eval.py)
   common/                         modules shared by both INT8 benchmarks (configs, data, CUDA Graph helpers, reports)
-  desktop_6144/                   RTX 4070 Ti SUPER thinking benchmark (aime24_thinking_local.py)
-  explorer_h200_32k/              H200 runners: B (aime24_b_int8_thinking.py), D (aime24_d_int8_fp32experts_thinking.py)
-slurm/                            Slurm jobs: training, evaluation, H200 benchmarks, Explorer env build
+  desktop_6144/                   Local thinking benchmark (aime24_thinking_local.py)
+  explorer_h200_32k/              cluster runners: B (aime24_b_int8_thinking.py), D (aime24_d_int8_fp32experts_thinking.py)
+slurm/                            Slurm jobs: training, evaluation, cluster benchmarks, Explorer env build
 envs/                             pinned environments used for the reported runs
 notebooks/                        baseline notebooks
-results/                          small final summaries and run metadata (see results/README.md)
+results/                          benchmark output and metadata
 ```
 
-Not in Git: model weights, `experts.pt`, checkpoints, Hugging Face caches, raw generations and job logs (see `.gitignore`). Run outputs go to `results/<run>/`, `runs/<run>/` and `logs/`, which are ignored, except the summary folders already committed under `results/`.
+Keep model weights, `experts.pt`, checkpoints, Hugging Face caches, raw generations, and job logs out of Git. New run outputs go to `results/<run>/`, `runs/<run>/`, and `logs/`.
 
 ## Setup
 
 ### Python path (needed by every command)
 
-The scripts import each other across folders by module name, for example `from aime24_eval import build_prompt` or `import aime24_bench`. All Python files are kept byte-for-byte as they ran, so the sha256 values in the run logs can be checked against them; see [Provenance](#provenance). Run every command **from the repository root** with these folders on `PYTHONPATH`:
+The scripts import each other across folders by module name, for example `from aime24_eval import build_prompt` or `import aime24_bench`. The [Provenance](#provenance) section documents the original code and the changes made for this repository layout. Run every command **from the repository root** with these folders on `PYTHONPATH`:
 
 ```bash
 # bash (Explorer, Linux)
@@ -69,7 +70,7 @@ The Slurm scripts in `slurm/` set this themselves. Submit them from the reposito
 | Used for | Environment | Versions recorded by the runs |
 |---|---|---|
 | Sleep training, AIME evaluation, notebooks | `requirements.txt` (see [Requirements and installation](#requirements-and-installation)) | not recorded for the training runs |
-| H200 benchmarks (Explorer) | `~/envs/pydl`, built by `slurm/create_dl_env_v2.sbatch` from `envs/explorer-pydl-requirements-lock.txt` | Python 3.12, torch 2.8.0+cu128, transformers 5.24.0, datasets 5.2.0; driver 570.86.15 |
+| cluster benchmarks (Explorer) | `~/envs/pydl`, built by `slurm/create_dl_env_v2.sbatch` from `envs/explorer-pydl-requirements-lock.txt` | Python 3.12, torch 2.8.0+cu128, transformers 5.24.0, datasets 5.2.0; driver 570.86.15 |
 | W8A8 compression and desktop benchmark (Windows) | `envs/desktop-win-cu128-requirements.txt` (conda env, Python 3.12) | torch 2.11.0+cu128, transformers 5.21.0, datasets 5.2.0, llmcompressor 0.15.0, compressed-tensors 0.20.1 |
 
 The two transformers versions run SDPA decode differently. Compare configurations only within one machine and protocol.
@@ -83,7 +84,7 @@ The two transformers versions run SDPA decode differently. Compare configuration
 | W8A8 checkpoint (B, D) | `checkpoints/qwen3_4b_w8a8/` | `model.safetensors` `36a6450b34fe5e9bc5462483a6e1860987e7469375bb23d626b1a6d830393d34` (4.41 GB), `config.json` `995777da…`, tokenizer files, `generation_config.json`, `chat_template.jinja`, `recipe.yaml`, `quantization_info.json` | `quantization/compression/quantize_w8a8.py` |
 | Stage 2 Sleep experts (C, D) | `checkpoints/latest_experts/` | `experts.pt` `e553912057a8808e6af0b046c665eca8c9212ab297c12d7213191bf832538ba2` (0.24 GB, 108 FP32 tensors), `expert_config.json` `43ba60977b034a28f55901537b395f249e87768bc4ab5840f4f683114d59924b` (5 experts, rank 64, top-2, alpha 128, layers 0–35) | Sleep Stage 2 (`runs/<run-name>/experts/`), provided by Yogesh |
 
-**The same expert files were used by every Sleep configuration:** desktop C, desktop D and H200 D. All three runs logged the same `experts.pt` sha256. The same W8A8 `model.safetensors` was used by desktop B/D and H200 B/D.
+**The same expert files were used by every Sleep configuration:** desktop C, desktop D and cluster D. All three runs logged the same `experts.pt` sha256. The same W8A8 `model.safetensors` was used by desktop B/D and cluster B/D.
 
 Check the files before running:
 ```bash
@@ -103,7 +104,7 @@ python -c "from datasets import load_dataset; load_dataset('HuggingFaceH4/aime_2
 
 ## Requirements and installation
 
-You need an NVIDIA GPU with bfloat16 support. The training and evaluation scripts were run on an H200 or A100.
+The main benchmark environment requires CUDA and bfloat16 support.
 
 The Python packages for training, evaluation and the notebooks are listed in `requirements.txt`:
 
@@ -126,7 +127,7 @@ The Slurm jobs load `anaconda3/2024.06` and `cuda/12.8.0` and activate the conda
   conda activate ~/envs/pydl
   pip install -r requirements.txt
   ```
-- **Pinned (the env the H200 INT8 benchmarks ran in):** run `mkdir -p logs && sbatch slurm/create_dl_env_v2.sbatch` from the repository root. It installs every package at the version in `envs/explorer-pydl-requirements-lock.txt`, a `pip freeze` of that env. The H200 runners' preflight requires `torch==2.8.0+cu128`.
+- **Pinned (the env the cluster INT8 benchmarks ran in):** run `mkdir -p logs && sbatch slurm/create_dl_env_v2.sbatch` from the repository root. It installs every package at the version in `envs/explorer-pydl-requirements-lock.txt`, a `pip freeze` of that env. The cluster runners' preflight requires `torch==2.8.0+cu128`.
 
 On Linux, `pip` installs PyTorch with CUDA included, so no extra step is needed. If you use an env somewhere else, change the `conda activate` line in the `.sbatch` files.
 
@@ -179,7 +180,7 @@ To run one, open it in Jupyter or VS Code with a GPU kernel and run the cells in
 | File | What it does |
 |---|---|
 | `benchmarking/evaluation/aime24_eval.py` | Loads the model, generates answers, scores them, saves the results |
-| `slurm/run_aime24.sbatch` | Slurm job: `gpu` partition, 1 H200 (A100 or V100 also work), env `~/envs/pydl` |
+| `slurm/run_aime24.sbatch` | Slurm job in the `gpu` partition using `~/envs/pydl` |
 
 ### Settings (from the model card)
 
@@ -234,11 +235,9 @@ Add any of these after `slurm/run_aime24.sbatch`:
 | `--run-name NAME` | Name of the results folder |
 | `--experts DIR` | Load trained Sleep experts (see the Sleep sections below). Results go to a separate folder from the baseline. |
 
-To use a different GPU, put the option before the script name: `sbatch --gres=gpu:a100:1 slurm/run_aime24.sbatch`.
-
 To run it without Slurm, set the [Python path](#python-path-needed-by-every-command) and run `python benchmarking/evaluation/aime24_eval.py` with the same options.
 
-### Results
+### Output files
 
 Each run writes to `results/<run-name>/`:
 
@@ -289,14 +288,14 @@ This implements Stage 1 of *Language Models Need Sleep* (Behrouz et al., arXiv 2
 |---|---|
 | `training/sleep_experts.py` | Adds 5 low-rank experts (rank 64) and a router to every MLP. The original weights stay frozen. |
 | `training/sleep_stage1.py` | Generates teacher data, then trains the experts with distillation plus Learning to Imitate |
-| `slurm/run_sleep_stage1.sbatch` | Slurm job: `gpu` partition, 1 H200 (`--gres=gpu:a100:1` for an A100) |
+| `slurm/run_sleep_stage1.sbatch` | Slurm job in the `gpu` partition |
 
 **Steps** (from the repository root on Explorer, after `mkdir -p logs`)
 1. Quick test, about 15 minutes:
    ```bash
    sbatch --time=00:45:00 slurm/run_sleep_stage1.sbatch --steps 2 --batch-size 4 --gen-len 256 --run-name sleep_smoke2
    ```
-2. Leak check: teacher data for 64 problems at full length, no training. About 15–25 minutes on an H200. The last line shows the leak rate.
+2. Leak check: teacher data for 64 problems at full length, no training. The last line shows the leak rate.
    ```bash
    sbatch --time=01:00:00 slurm/run_sleep_stage1.sbatch --teacher-only --steps 1 --batch-size 64 --run-name leak_check
    ```
@@ -340,7 +339,7 @@ Stage 2 (paper Section 3.4) starts from the Stage 1 experts. The model writes sy
 | File | What it does |
 |---|---|
 | `training/sleep_stage2.py` | Dreams, tests each dream, and updates the experts on the rewarded dreams |
-| `slurm/run_sleep_stage2.sbatch` | Slurm job: `gpu` partition, 1 A100 (`--gres=gpu:h200:1` for an H200) |
+| `slurm/run_sleep_stage2.sbatch` | Slurm job in the `gpu` partition |
 | `training/sleep_experts.py` | Also has the random-expert switch and the hand-written LoRA used to test dreams |
 
 **One round, for each task**
@@ -357,7 +356,7 @@ Stage 2 (paper Section 3.4) starts from the Stage 1 experts. The model writes sy
    ```bash
    sbatch --time=01:00:00 slurm/run_sleep_stage2.sbatch --rounds 1 --tasks-per-round 2 --dreams 3 --tau-samples 4 --no-thinking --tau-len 768 --dream-len 384 --run-name sleep_stage2_smoke
    ```
-2. Full run, in `runs/sleep_stage2/`. Rough estimate: about 5 minutes per task, so about 6 hours on an A100. If it hits the time limit, submit the same command again.
+2. Full run, in `runs/sleep_stage2/`. If it hits the time limit, submit the same command again.
    ```bash
    sbatch slurm/run_sleep_stage2.sbatch
    ```
@@ -380,7 +379,7 @@ Stage 2 (paper Section 3.4) starts from the Stage 1 experts. The model writes sy
 
 **Know before reading the results:** with 8 attempts, a dream can look helpful by luck. Stage 2 could also undo some Stage 1 gains, so compare base, Stage 1 and Stage 2 on AIME with the same settings.
 
-**Experts used by the INT8 benchmarks.** C and D use one Stage 2 expert checkpoint (`experts.pt` sha256 `e5539120…`, see [Checkpoints](#checkpoints-and-data-supplied-separately-not-in-git)). Yogesh provided it as `latest_experts/`. To use your own Stage 2 output, copy `runs/sleep_stage2/experts/` (`experts.pt` + `expert_config.json`) to `checkpoints/latest_experts/`. The H200 runners stop (`BLOCKER.json`) when `experts.pt` or `model.safetensors` differs from the reported files. To use other files, pass the new hashes with `--experts-sha256`, `--expert-config-sha256-prefix` and `--w8a8-sha256`.
+**Experts used by the INT8 benchmarks.** C and D use one Stage 2 expert checkpoint (`experts.pt` sha256 `e5539120…`, see [Checkpoints](#checkpoints-and-data-supplied-separately-not-in-git)). Yogesh provided it as `latest_experts/`. To use your own Stage 2 output, copy `runs/sleep_stage2/experts/` (`experts.pt` + `expert_config.json`) to `checkpoints/latest_experts/`. The cluster runners stop (`BLOCKER.json`) when `experts.pt` or `model.safetensors` differs from the reported files. To use other files, pass the new hashes with `--experts-sha256`, `--expert-config-sha256-prefix` and `--w8a8-sha256`.
 
 ## W8A8 checkpoint creation (compression)
 
@@ -397,7 +396,7 @@ $env:PYTHONPATH = "$PWD\training;$PWD\benchmarking\evaluation;$PWD\benchmarking\
 python quantization/compression/quantize_w8a8.py --revision 1cfa9a7208912126459214e8b04321603b3df60c --out checkpoints/qwen3_4b_w8a8
 ```
 
-The reported run took 282 s on the RTX 4070 Ti SUPER (peak 3.55 GB reserved). The calibration data `agentica-org/DeepScaleR-Preview-Dataset` is downloaded on first use. The command needs `training/` and `benchmarking/evaluation/` on the path: it reuses `sleep_stage1.decontaminate` and `aime24_eval.build_prompt`.
+The calibration data `agentica-org/DeepScaleR-Preview-Dataset` is downloaded on first use. The command needs `training/` and `benchmarking/evaluation/` on the path: it reuses `sleep_stage1.decontaminate` and `aime24_eval.build_prompt`.
 
 **The benchmarks did not re-run this step.** They all used the one existing checkpoint (`model.safetensors` sha256 `36a6450b…`). A new GPTQ run has not been checked to reproduce that file bit for bit. To reproduce the reported numbers, use the original checkpoint.
 
@@ -417,18 +416,17 @@ Both benchmarks verify that INT8 really runs. They profile the decode step, coun
 
 ## The two INT8 benchmark protocols
 
-| | Desktop (`benchmarking/desktop_6144/`) | Explorer H200 (`benchmarking/explorer_h200_32k/`) |
+| | Desktop (`benchmarking/desktop_6144/`) | Explorer cluster (`benchmarking/explorer_h200_32k/`) |
 |---|---|---|
 | Runner | `aime24_thinking_local.py` | `aime24_b_int8_thinking.py` (B), `aime24_d_int8_fp32experts_thinking.py` (D) |
 | Configs run | B → A → D → C, one process, one config on the GPU at a time | B (job 12500310), D (job 12507228), one Slurm job each |
-| GPU | NVIDIA GeForce RTX 4070 Ti SUPER (16 GB), Windows 11 | NVIDIA H200 (150.1 GB), Slurm `gpu-short`, 4 CPUs, 32 GB RAM |
 | Software | torch 2.11.0+cu128, transformers 5.21.0 | torch 2.8.0+cu128, transformers 5.24.0 |
 | Model | `Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c` | same |
 | Data | AIME 2024 (HuggingFaceH4/aime_2024, train), all 30, dataset order | same |
 | Prompt | `aime24_eval.build_prompt`: problem, blank line, "Please reason step by step, and put your final answer within \boxed{}.", Qwen3 chat template, `enable_thinking=True` | same; the dataset sha256 (`64ee8780…`) and chat-template sha256 (`a55ee1b1…`) recorded by both protocols are identical |
 | Sampling | T 0.6, top_p 0.95, top_k 20, min_p 0. A custom sampler outside the CUDA graph, in the same order as transformers' warpers (temperature → top-k → top-p), then multinomial | T 0.6, top_p 0.95, top_k 20, min_p 0 through `model.generate` (`aime24_eval.generate_batch`) |
 | Token limit | **6,144 new tokens** | **32,768 total context**: `max_new_tokens` = 32,768 − 416 (longest prompt) = 32,352 |
-| Batch size | 1 | 19 (two batches: ids 60–78 and 79–89). B: `aime24_eval.auto_batch_size` chose 19; D: `--batch-size 19` to match B |
+| Batch size | 1 | 19 and 11 (IDs 60–78 and 79–89) |
 | Seeds | seed 0, one sample per question; a per-question `torch.Generator('cuda')` seeded with `0 * 100003 + dataset index` | seed 0, one sample per question; `torch.manual_seed(0 * 100003 + b)` per batch, b ∈ {0, 19} |
 | Execution | SDPA, static KV cache (prompt + 6,144), eager prefill, **CUDA Graph decode step** | SDPA, **batched eager `model.generate`**, dynamic KV cache, left padding, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` |
 | Sleep experts | C, D: `sleep_experts.load_experts`, **FP32** expert compute (unchanged forward); BF16 (C) or W8A8 (D) backbone | D: same experts, **FP32** compute (router, A, B in FP32, matmul precision highest, no TF32), W8A8 backbone |
@@ -439,7 +437,7 @@ Both benchmarks verify that INT8 really runs. They profile the decode step, coun
 
 Model load, warm-up, CUDA Graph capture and all INT8 checks are outside the timed regions in both protocols.
 
-### Desktop benchmark (RTX 4070 Ti SUPER, 6,144 new tokens)
+### Local benchmark (6,144 new tokens)
 
 Needs `checkpoints/qwen3_4b_w8a8/` (B, D), `checkpoints/latest_experts/` (C, D), the cached model revision and dataset, and the `cs5130-llmc` env. From the repository root in PowerShell:
 
@@ -451,7 +449,7 @@ $env:HF_HUB_OFFLINE = "1"; $env:HF_DATASETS_OFFLINE = "1"
 python benchmarking/desktop_6144/aime24_thinking_local.py --smoke --configs B --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/smoke/thinking_local_B
 ```
 
-Full run, in the same PowerShell window (it uses the settings above): B, A, D, C, 30 questions each. The reported run took about 7 h.
+Full run, in the same PowerShell window (it uses the settings above): B, A, D, C, 30 questions each.
 
 ```powershell
 python benchmarking/desktop_6144/aime24_thinking_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/aime24_thinking_local_6144
@@ -463,7 +461,7 @@ python benchmarking/desktop_6144/aime24_thinking_local.py --w8a8 checkpoints/qwe
 - **Fixed settings:** `--max-new-tokens` must stay 6144 except with `--smoke`.
 - **Windows:** closing the console window kills the run. The reported run was started as a detached process with `Invoke-CimMethod Win32_Process Create`.
 
-### H200 benchmark (Explorer, 32,768-token context)
+### Cluster benchmark (32,768-token context)
 
 Needs `checkpoints/qwen3_4b_w8a8/` (B and D), `checkpoints/latest_experts/` (D), the model and dataset cached in `$HF_HOME` (default `/scratch/$USER/hf_cache`), and `~/envs/pydl` with `torch==2.8.0+cu128`. From the repository root on the login node:
 
@@ -476,98 +474,31 @@ sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch       # config D, seed 0,
 
 - **Checkpoint locations:** override with environment variables, e.g. `W8A8_DIR=/path/to/qwen3_4b_w8a8 EXPERTS_DIR=/path/to/latest_experts sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch`.
 - **Account:** add `--account=<account>` if you don't use your default Slurm account.
-- **Preflight:** each job checks the GPU (H200, sm90) and the torch version, and tests `torch._int_mm` for exactness. The runner then checks the W8A8 (and expert) sha256 and that the inputs match `benchmarking/explorer_h200_32k/aime24_expected_inputs.json`, and runs the strict INT8 validation before any timed generation.
+- **Preflight:** each job checks the allocated device and PyTorch version, and tests `torch._int_mm` for exactness. The runner then checks the W8A8 (and expert) sha256 and that the inputs match `benchmarking/explorer_h200_32k/aime24_expected_inputs.json`, and runs the strict INT8 validation before any timed generation.
 - **Outputs:** `results/aime24_b_int8_think_ctx32768_h200/` and `results/aime24_d_int8_fp32experts_think_ctx32768_h200/`. Reports are in `reports/`, per-question records in `runs/<run-id>/generations.jsonl`, and the job's state in `control/STATUS` and `control/status.log`.
 - **Resubmitting:** the same command resumes from saved records.
 - **If the runner fails:** the job keeps the GPU and waits. `touch <out>/control/RELAUNCH` relaunches it after a fix; `touch <out>/control/STOP` releases the GPU.
-- **Run time:** the reported B and D jobs ran for 1 h 34 min 30 s and 1 h 36 min 30 s on one H200.
-
-## Results
-
-The verified summaries are in `results/` (see `results/README.md` for the file list, provenance and redactions). Numbers below are copied from those files. The local benchmark is the desktop protocol and the cluster benchmark is the Explorer protocol; hardware and software are listed in "The two INT8 benchmark protocols". Every run answered all 30 questions once. Differences of one or two questions are within sampling noise.
-
-### Local benchmark: thinking mode, 6,144 new tokens, batch 1, CUDA Graph decode
-
-Source: `results/local_6144/CURRENT_SUMMARY.md`. All four configs finished 30/30 on 2026-12-08 (11:08–18:07 Boston time).
-
-| Metric | A: BF16 Base | B: W8A8 Base | C: BF16 Sleep | D: W8A8 Sleep |
-|---|---|---|---|---|
-| 1. Accuracy (%) | 16.7 (5/30) | 16.7 (5/30) | 40.0 (12/30) | 33.3 (10/30) |
-| 2. TTFT (ms) | 61.6 | 145.8 | 77.3 | 151.8 |
-| 3. TPOT (ms) | 34.19 | 36.17 | 35.72 | 37.71 |
-| 4. E2E latency (s, mean) | 207.8 | 218.6 | 192.2 | 202.9 |
-| 5. Throughput (tok/s) | 29.24 | 27.63 | 27.98 | 26.50 |
-| 6. Peak VRAM (GB) | 9.448 | 5.782 | 9.697 | 6.030 |
-| 7. Model size on disk (GB) | 8.04 | 4.41 | 8.28 | 4.65 |
-| 8. Mean output tokens | 6076.1 | 6040.3 | 5377.8 | 5378.3 |
-| 9. Truncation rate (%) | 90.0 | 90.0 | 60.0 | 63.3 |
-| Thinking closed (%) | 20.0 | 13.3 | 43.3 | 40.0 |
-| Answer extracted (%) | 16.7 | 16.7 | 43.3 | 36.7 |
-| INT8 verification | n/a | verified 30/30 | n/a | verified 30/30 |
-
-- **Pairwise, same 30 questions:**
-  - A vs B: 4 solved by both, 1 only by A, 1 only by B.
-  - A vs C: 3 both, 2 only A, 9 only C.
-  - B vs D: 4 both, 1 only B, 6 only D.
-  - C vs D: 10 both, 2 only C, 0 only D.
-- **The 6,144-token cap dominates this protocol.** 90% of A and B outputs hit it. Correct answers in capped outputs come from `aime24_eval`'s whole-text fallback: A ids 74 and 75, B ids 67 and 74, C id 67, D none (the "CAP" rows of the per-question table).
-- **Model size:** C = A + `experts.pt`; D = B + `experts.pt`.
-- **Checks:**
-  - Eager vs CUDA Graph sampled generation (256 tokens) was identical for every config.
-  - Experts were active in C and D: all 36 expert layers ran, and turning the experts off changed the logits.
-
-### Cluster benchmark: thinking mode, 32,768-token context, batch sizes 19 and 11, batched eager
-
-Source: the cumulative reports in `results/cluster_32k/*/reports/`. B ran as job 12500310 (2026-12-08 13:31–15:05 Boston time), D as job 12507228 (17:12–18:49). A and C were not run under this protocol.
-
-| Metric | B: W8A8 Base | D: W8A8 Sleep |
-|---|---|---|
-| 1. Accuracy (%) | 70.0 (21/30) | 63.3 (19/30) |
-| 2. TTFT (ms) | 199.9 | 223.1 |
-| 3. TPOT (ms) | 72.97 | 82.41 |
-| 4. E2E latency (s, mean) | 1133.1 | 910.4 |
-| 5. Throughput (tok/s, batched) | 77.10 | 57.03 |
-| 6. Peak VRAM (GB, whole batch of 19) | 83.181 | 76.120 |
-| 7. Model size on disk (GB) | 4.41 | 4.65 |
-| 8. Mean output tokens | 14214.8 | 10556.6 |
-| 9. Truncation rate (%) | 0.0 | 0.0 |
-| Thinking not closed / answers from fallback | 0 / 0 | 0 / 0 |
-| Strict accuracy (%) | 70.0 | 63.3 |
-| INT8 verification | verified: ids 60–78; **incomplete: ids 79–89** | verified: ids 60–78; **incomplete: ids 79–89** |
-
-- **Pairwise (from the per-question tables):** 17 solved by both, 4 only by B (ids 75, 76, 80, 87), 2 only by D (ids 70, 85).
-- **INT8 verification incomplete, second batch (ids 79–89, 11 questions) in both runs:**
-  - The profiler counted fewer than 252 INT8 GEMM kernels in all 3 captures (B: 250, 249, 248; D: 249, 247, 246).
-  - In the same captures, `aten::_int_mm` ran 252 times, all 252 W8A8 modules ran on `_int_mm` with 0 BF16 fallbacks, and the profiled logits equalled the unprofiled ones.
-  - The batch's host-side counter check (252 `_int_mm` calls per step) would have stopped the run if it failed; the run completed.
-  - This matches the profiler under-count seen in earlier runs on another GPU model. The kernel count itself was not confirmed for these 11 questions.
-  - Evidence: `diagnostics/int8_check_*.json`.
-- **Stale text in the saved cluster reports:** the "Differences" paragraph was fixed text in the runner and describes the GPU and Slurm settings of an earlier variant of the runner, not these runs. The saved reports are left unchanged; the GPU these runs used is recorded in each run's `meta.json`.
-- **Smoke test:** the cluster smoke job 12500036 (validation only) passed before the B run.
-
-**Do not compare across protocols:** the token limits (6,144 new vs 32,768 context), batch sizes, execution paths, GPUs and software versions all differ.
 
 ## Provenance
 
-How the committed code relates to the code that produced the results. Hashes are sha256; "logged" means recorded at launch in the job's `control/status.log` (H200) or in the run's `protocol.json` (desktop).
+How the committed code relates to the code that produced the results. Hashes are sha256; "logged" means recorded at launch in the job's `control/status.log` (cluster) or in the run's `protocol.json` (desktop).
 
 | File in this repo | Came from | Status |
 |---|---|---|
-| `training/*.py`, `benchmarking/evaluation/*.py`, `notebooks/*`, `requirements.txt` | `origin/main` (3c49d1a), moved only | byte-identical; the Explorer and desktop copies have the same hashes (`aime24_eval.py` `7315a1c2`, `sleep_experts.py` `78be122e`, logged by both H200 jobs) |
+| `training/*.py`, `benchmarking/evaluation/*.py`, `notebooks/*`, `requirements.txt` | `origin/main` (3c49d1a), moved only | byte-identical; the Explorer and desktop copies have the same hashes (`aime24_eval.py` `7315a1c2`, `sleep_experts.py` `78be122e`, logged by both cluster jobs) |
 | `slurm/run_aime24.sbatch`, `run_aime25.sbatch`, `run_sleep_stage1.sbatch`, `run_sleep_stage2.sbatch` | `origin/main`, moved | **edited:** new script paths in comments and `python` lines, a repo-root check and the `PYTHONPATH` export; nothing else |
 | `benchmarking/desktop_6144/aime24_thinking_local.py` | desktop | **edited, report labels only:** `HEADER` and the summary title now read "Local benchmark" without the GPU name; otherwise identical to the file that ran (mtime before launch). The run's `protocol.json` logs `code_sha256` `e5e5f8ed…`, a hash of the source of the timed/sampling/graph functions; recomputing it from this checkout gives the same value |
-| `benchmarking/common/aime24_bench.py`, `aime24_graph_bench.py`, `aime24_graph_test.py`, `aime24_graph_ab30.py`, `bf16_smoke_test.py`; `quantization/runtime/*.py` | desktop = Explorer (same hashes) | byte-identical; the hashes match those logged by both H200 jobs (`687ddbaa`, `6260bcf9`, `0f057a87`, `5452ffd6`, `0f79db45`, `c41df870`, `02e0d3c8`) |
-| `benchmarking/common/aime24_ab30_timed.py` | Explorer H200 job directories | byte-identical to the version logged by both H200 jobs (`d79f90b3`); the H200 runners import only `Tee` from it. The desktop copy (`8ea89e70`) differs only in the INT8-incomplete policy of its own no-thinking driver and is not included |
+| `benchmarking/common/aime24_bench.py`, `aime24_graph_bench.py`, `aime24_graph_test.py`, `aime24_graph_ab30.py`, `bf16_smoke_test.py`; `quantization/runtime/*.py` | desktop = Explorer (same hashes) | byte-identical; the hashes match those logged by both cluster jobs (`687ddbaa`, `6260bcf9`, `0f057a87`, `5452ffd6`, `0f79db45`, `c41df870`, `02e0d3c8`) |
+| `benchmarking/common/aime24_ab30_timed.py` | Explorer cluster job directories | byte-identical to the version logged by both cluster jobs (`d79f90b3`); the cluster runners import only `Tee` from it. The desktop copy (`8ea89e70`) differs only in the INT8-incomplete policy of its own no-thinking driver and is not included |
 | `benchmarking/explorer_h200_32k/aime24_b_int8_thinking.py` | Explorer (logged `dd5ac1f4`) | **edited, one line**, and committed with LF line endings: the original had CRLF, which the repo's `.gitattributes` (`eol=lf`) normalizes. The fingerprint hash of `w8a8_int_mm.py` is now read via `inspect.getfile(W8A8Linear)` instead of a file next to the runner. Same value, so run fingerprints and run directories are unchanged. **Report output also edited:** titles start with "Cluster benchmark", the GPU-model row and GPU names are gone from the reports, and the "Differences" text no longer names GPUs and gives the job script's resources. None of this is in `runner_sha256`; existing `meta.json` files are not rewritten, new run directories get the new "Differences" text |
 | `benchmarking/explorer_h200_32k/aime24_d_int8_fp32experts_thinking.py` | Explorer (logged `218af403`) | **edited, the same one line and the same report-output changes** |
 | `benchmarking/explorer_h200_32k/aime24_expected_inputs.json` | Explorer = desktop | byte-identical (`5beaa0f2`) |
-| `slurm/run_aime24_b_int8_h200.sbatch`, `run_aime24_d_int8_fp32experts_h200.sbatch`, `smoke_aime24_b_int8_h200.sbatch` | Explorer (`145b47b0`, `3f0d6003`, `0f24feb2`) | **edited:** scratch paths → repo-relative paths, `W8A8_DIR` / `EXPERTS_DIR`; log paths → `logs/`; account line removed; comments updated (A100 → H200). Resources, preflight, recovery logic and Python arguments unchanged. The smoke script's unreachable done-threshold now reads 30 instead of 120 (it runs `--validate-only`, which saves no records) |
+| `slurm/run_aime24_b_int8_h200.sbatch`, `run_aime24_d_int8_fp32experts_h200.sbatch`, `smoke_aime24_b_int8_h200.sbatch` | Explorer (`145b47b0`, `3f0d6003`, `0f24feb2`) | **edited:** scratch paths → repo-relative paths, `W8A8_DIR` / `EXPERTS_DIR`; log paths → `logs/`; account line removed; comments updated for the cluster setup. Resources, preflight, recovery logic and Python arguments unchanged. The smoke script's unreachable done-threshold now reads 30 instead of 120 (it runs `--validate-only`, which saves no records) |
 | `slurm/create_dl_env_v2.sbatch` | desktop | **edited:** lock-file default → `envs/explorer-pydl-requirements-lock.txt`, log → `logs/` |
-| `envs/explorer-pydl-requirements-lock.txt` | Explorer `~/envs/pydl/requirements-lock.txt` (final `pip freeze`, 2026-12-06) | copied; the env's torch / transformers / datasets match the versions the H200 jobs logged |
+| `envs/explorer-pydl-requirements-lock.txt` | Explorer `~/envs/pydl/requirements-lock.txt` (final `pip freeze`, 2026-12-06) | copied; the env's torch / transformers / datasets match the versions the cluster jobs logged |
 | `envs/desktop-win-cu128-requirements.txt` | desktop `requirements-llmc-win.txt` | copied; torch / transformers match the desktop run's `protocol.json` |
 | `quantization/compression/quantize_w8a8.py` | desktop | byte-identical (`bf769695`) to the copy saved next to the reported checkpoint. The checkpoint does not record the script's hash, so the link is by location and time (script 02:08, checkpoint 02:13 on 2026-12-06) |
 | `quantization/compression/recipe.yaml`, `quantization_info.json` | the reported checkpoint directory | copied, CRLF → LF |
-| `results/**` | desktop run directory (`results/local_6144/`) and Explorer job directories (`results/cluster_32k/`) | copied; private paths replaced by `<W8A8_DIR>` / `<EXPERTS_DIR>`; numbers unchanged |
 
 **Not verified:**
 - **Expert checkpoint:** which training run (code version, job, settings) produced the Stage 2 `experts.pt` (`e5539120…`). It arrived without a training log.
@@ -580,13 +511,10 @@ How the committed code relates to the code that produced the results. Hashes are
 - **No-thinking A/B pipelines and their Slurm scripts:** `aime24_ab30_explorer.py`, `run_aime24_ab30_graph32k*.sbatch`. The no-thinking drivers' own CLIs in `benchmarking/common/` (`aime24_bench.py`, `aime24_graph_*.py`, `aime24_ab30_timed.py`) are kept only as libraries. Their `fingerprint()` path still expects `w8a8_int_mm.py` next to `aime24_bench.py`, so their W8A8 command lines are not supported in this layout.
 - **Pilots and diagnostics:** `aime24_long_*.py`, `w8a8_decode_diag.py`, `w8a8_cuda_graph_proto.py`, `graph_vs_eager_check.py`, `replay_check_diag_local.py`, the layer and padding tests, `int8_smoke_test_local.py`, `bf16_smoke_test_local.py`.
 - **The W8A16 experiment:** `quantize_w8a16.py`.
-- **The A100 4-seed B variant:** its sbatch never produced results.
 - **Private notes and logs:** `HANDOFF.md`, `explorer_commands.txt`, and the `create-dl-env.*.out` logs.
 
 ## Notes
 
 - **Cut-off answers:** an answer counts as "truncated" if it hits the length limit before finishing. It usually has no `\boxed{}` and is scored wrong. A high truncated count means the length limit is too low.
-- **V100 GPUs** don't support bfloat16, so the script uses float16 there. Long outputs can occasionally come out corrupted in float16, so prefer an H200 or A100.
-- **P100s** (on `courses-gpu`) are not supported by the env's PyTorch build. The script stops with a clear message if it lands on one.
 - **Explorer login nodes** kill processes that import torch. Run torch code only inside jobs.
 - **sbatch rejects CRLF line endings.** The repo stores text files with LF (`.gitattributes`). Keep it that way when editing on Windows.
