@@ -51,7 +51,7 @@ import re
 import time
 from pathlib import Path
 
-from aime24_eval import MATH_INSTRUCTION, SAMPLING, build_prompt
+from aime24_eval import MATH_INSTRUCTION, SAMPLING, build_prompt, extract_answer, is_correct
 
 # Teacher = same user message as the student, plus this system message (the privileged
 # information). Version 1 put the reference in the user message; 56% of its answers
@@ -271,10 +271,21 @@ def read_teacher_rows(path):
     return rows
 
 
-def select_clean(problems, rows, need):
-    """The first `need` problems (pool order) whose teacher answer exists and doesn't leak."""
-    return [p for p in problems if p["idx"] in rows and not rows[p["idx"]]["leak"]][:need]
-
+def select_clean(problems, rows, need, eos_ids=None):
+    """Keep only leak-free, complete (non-truncated), and answer-verified teacher rollouts."""
+    out = []
+    for p in problems:
+        r = rows.get(p["idx"])
+        if not r or r.get("leak"):
+            continue
+        if eos_ids is not None and not (r["ids"] and r["ids"][-1] in eos_ids):
+            continue
+        if not is_correct(extract_answer(r["text"]), p["answer"]):
+            continue
+        out.append(p)
+        if len(out) == need:
+            break
+    return out
 
 def make_teacher_data(ctx, problems, path, need, args):
     """Generate teacher answers in pool order until `need` of them are leak-free.
@@ -284,11 +295,11 @@ def make_teacher_data(ctx, problems, path, need, args):
 
     rows = read_teacher_rows(path)
     todo = [p for p in problems if p["idx"] not in rows]
-    print(f"Teacher data: {len(rows)} saved, {len(select_clean(problems, rows, need))}/{need} clean so far",
+    print(f"Teacher data: {len(rows)} saved, {len(select_clean(problems, rows, need, ctx.eos_ids))}/{need} clean so far",
           flush=True)
     t0, k = time.time(), 0
     with path.open("a") as f, experts_off(ctx.model):
-        while len(select_clean(problems, rows, need)) < need and k < len(todo):
+        while len(select_clean(problems, rows, need, ctx.eos_ids)) < need and k < len(todo):
             chunk = todo[k:k + ctx.gen_batch]
             k += len(chunk)
             torch.manual_seed(args.seed * 7919 + chunk[0]["idx"])
@@ -302,10 +313,10 @@ def make_teacher_data(ctx, problems, path, need, args):
             f.flush()
             leaks = sum(r["leak"] for r in rows.values())
             print(f"  teacher: {len(rows)} generated, {leaks} leaked ({100 * leaks / len(rows):.0f}%), "
-                  f"{len(select_clean(problems, rows, need))}/{need} clean "
+                  f"{len(select_clean(problems, rows, need, ctx.eos_ids))}/{need} clean "
                   f"({(time.time() - t0) / 60:.1f} min)", flush=True)
 
-    clean = select_clean(problems, rows, need)
+    clean = select_clean(problems, rows, need, ctx.eos_ids)
     kept = [rows[p["idx"]] for p in clean]
     leaks = sum(r["leak"] for r in rows.values())
     stats = {"generated": len(rows), "leaked": leaks, "clean_used": len(kept),
@@ -336,21 +347,22 @@ def train_step(step, batch, teacher_out, ctx, opt, args):
     for i, y in zip(on, generate_ids(model, [s_prompts[i] for i in on], args.gen_len, **gen)):
         ys[i] = y
 
-    # 2. Learning to Imitate: student continues each teacher answer from a random cut
-    lti = []
-    for i, d in enumerate(t_out):
-        if len(d) >= 64:
-            cut = rng.randint(int(0.1 * len(d)), int(0.9 * len(d)))
-            lti.append((i, cut, d[cut:cut + args.lti_len]))
-    conts = generate_ids(model, [s_prompts[i] + t_out[i][:cut] for i, cut, _ in lti], args.lti_len, **gen)
-    r_abs = [abs_reward(c, tgt, args.z0) for c, (_, _, tgt) in zip(conts, lti)]
-    if args.gamma > 0:
-        dec = lambda x: ctx.tok.decode(x, skip_special_tokens=True)
-        r_sem = [ctx.judge.same(dec(tgt), dec(c)) for c, (_, _, tgt) in zip(conts, lti)]
-    else:
-        r_sem = [0.0] * len(lti)
-    rewards = [args.gamma * a + (1 - args.gamma) * b for a, b in zip(r_sem, r_abs)]
-    baseline = sum(rewards) / max(1, len(rewards))
+    # 2. Learning to Imitate (only run if lti_w > 0)
+    lti, conts, r_abs, r_sem, rewards, baseline = [], [], [], [], [], 0.0
+    if args.kd_weight < 1.0:
+        for i, d in enumerate(t_out):
+            if len(d) >= 64:
+                cut = rng.randint(int(0.1 * len(d)), int(0.9 * len(d)))
+                lti.append((i, cut, d[cut:cut + args.lti_len]))
+        conts = generate_ids(model, [s_prompts[i] + t_out[i][:cut] for i, cut, _ in lti], args.lti_len, **gen)
+        r_abs = [abs_reward(c, tgt, args.z0) for c, (_, _, tgt) in zip(conts, lti)]
+        if args.gamma > 0:
+            dec = lambda x: ctx.tok.decode(x, skip_special_tokens=True)
+            r_sem = [ctx.judge.same(dec(tgt), dec(c)) for c, (_, _, tgt) in zip(conts, lti)]
+        else:
+            r_sem = [0.0] * len(lti)
+        rewards = [args.gamma * a + (1 - args.gamma) * b for a, b in zip(r_sem, r_abs)]
+        baseline = sum(rewards) / max(1, len(rewards))
 
     # 3. Losses (one sequence at a time; gradients accumulate over the batch)
     opt.zero_grad(set_to_none=True)
@@ -478,12 +490,18 @@ def main():
     print(f"Longest teacher prompt {longest} tokens | gen_len {args.gen_len} | gen batch {ctx.gen_batch}",
           flush=True)
 
-    problems, teacher_out, tstats = make_teacher_data(ctx, problems, out / "teacher_data.jsonl", need, args)
-    (out / "teacher_stats.json").write_text(json.dumps(tstats, indent=2))
-    print(f"Teacher data ready: {tstats['clean_used']} clean answers used | {tstats['leaked']} of "
-          f"{tstats['generated']} generated leaked ({tstats['leak_pct']}%) and were skipped | of those used, "
-          f"{tstats['kept_hit_length_cap_pct']}% hit the {args.gen_len}-token cap, "
-          f"{tstats['kept_with_boxed_pct']}% contain \\boxed", flush=True)
+    if args.lam >= 1.0 and args.kd_weight >= 1.0:
+        problems = problems[:need]
+        teacher_out = {p["idx"]: [] for p in problems}
+        print(f"Pure on-policy GKD: skipping teacher_data generation ({need} problems)", flush=True)
+    else:
+        problems, teacher_out, tstats = make_teacher_data(ctx, problems, out / "teacher_data.jsonl", need, args)
+        (out / "teacher_stats.json").write_text(json.dumps(tstats, indent=2))
+        print(f"Teacher data ready: {tstats['clean_used']} clean answers used | {tstats['leaked']} of "
+              f"{tstats['generated']} generated leaked ({tstats['leak_pct']}%) and were skipped | of those used, "
+              f"{tstats['kept_hit_length_cap_pct']}% hit the {args.gen_len}-token cap, "
+              f"{tstats['kept_with_boxed_pct']}% contain \\boxed", flush=True)
+
     if args.teacher_only:
         print("--teacher-only: stopping before training.")
         return

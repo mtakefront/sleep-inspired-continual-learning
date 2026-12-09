@@ -353,7 +353,10 @@ def main():
     s1 = argparse.Namespace(**json.loads((stage1 / "args.json").read_text()))
     problems, _ = load_training_problems(s1)
     need = s1.steps * s1.batch_size
-    problems = select_clean(problems, read_teacher_rows(stage1 / "teacher_data.jsonl"), need)
+    if getattr(s1, "lam", 0.5) >= 1.0 and getattr(s1, "kd_weight", 0.5) >= 1.0:
+        problems = problems[:need]   # pure on-policy Stage 1: no teacher data, trained on the first `need` problems
+    else:
+        problems = select_clean(problems, read_teacher_rows(stage1 / "teacher_data.jsonl"), need)
     if len(problems) != need:
         raise SystemExit(f"Rebuilt {len(problems)} Stage 1 problems, expected {need}. Is {stage1} a finished "
                          "Stage 1 run (args.json and teacher_data.jsonl)?")
