@@ -1,0 +1,61 @@
+{
+  "fingerprint": {
+    "protocol": {
+      "name": "b_int8_think_aime24_eval_path",
+      "version": 1,
+      "runner_sha256": "bde6573e07d387d678d0868f35dbc2d8c444c3807cd985540b1872847e5a4ede",
+      "aime24_eval.py_sha256": "7315a1c2ec1f7539804e8d95ff0d7cca77cdc305101788d04e0cb1f55f7581e3"
+    },
+    "w8a8": {
+      "model.safetensors_sha256": "36a6450b34fe5e9bc5462483a6e1860987e7469375bb23d626b1a6d830393d34",
+      "config.json_sha256": "995777da0c1b187dd420aee642493a6968a67ddad35b68f7446f444ef6d63526",
+      "w8a8_int_mm.py_sha256": "c41df870e410644085510371e921bfc0a73723fc9dff739a4c3c033c4a58897c",
+      "build_model_sha256": "51b12589387a03326dcb312273ad71175086ecc364a469a4793927d011cbc39a",
+      "skeleton": "Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c"
+    },
+    "inputs": {
+      "dataset": "HuggingFaceH4/aime_2024",
+      "split": "train",
+      "dataset_sha256": "64ee8780fb3370adeb91169ccd48b12de03dd9b92e49815d265164145be2102a",
+      "chat_template_sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+      "tokenizer_vocab": 151669,
+      "instruction": "Please reason step by step, and put your final answer within \\boxed{}.",
+      "thinking": true
+    },
+    "settings": {
+      "sampling": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0
+      },
+      "context": 32768,
+      "max_new_tokens": 32352,
+      "batch_size": "aime24_eval.auto_batch_size per launch",
+      "seed": "seed * 100003 + b",
+      "experts": null
+    },
+    "env": {
+      "capability": [
+        9,
+        0
+      ],
+      "gpu_family": "NVIDIA H200",
+      "torch": "2.8.0+cu128",
+      "cuda": "12.8",
+      "transformers": "5.24.0"
+    }
+  },
+  "differences_from_aime24_eval": [
+    "Backbone: W8A8 INT8 checkpoint (model.safetensors sha256 36a6450b...) on the Qwen/Qwen3-4B@1cfa9a72 skeleton, the 252 projections run as w8a8_int_mm.W8A8Linear (torch._int_mm INT8 x INT8 -> INT32, per-token dynamic activation quantization), lm_head and embeddings BF16. aime24_eval loads BF16 Qwen/Qwen3-4B (default revision, not pinned).",
+    "Tokenizer, chat template and generation_config: Qwen/Qwen3-4B@1cfa9a72 (aime24_eval: the cached default revision).",
+    "Generation: aime24_eval.generate_batch itself (batched eager model.generate, dynamic KV cache, SDPA, left padding, temperature 0.6 / top_p 0.95 / top_k 20 / min_p 0, EOS = generation_config eos + pad, decode with skip_special_tokens). model.generate is wrapped only to add a StoppingCriteria that records a timestamp after every step (one CUDA sync per step); it never stops a sequence and does not touch the logits.",
+    "max_new_tokens = 32768 - longest prompt over all 30 problems, the same for every seed and resume. aime24_eval takes the longest prompt over the generations still to run, so its value can change when it resumes (identical on a fresh full run).",
+    "Batch size: aime24_eval.auto_batch_size on the allocated A100 after loading (free memory, 32768-token sequences). Batches are re-planned over the remaining questions of a seed at every launch, as aime24_eval does on resume. Batch composition, and so the sampled tokens, depend on the GPU variant (40 vs 80 GB give different batch sizes).",
+    "Seeds: separate runs with seed 0, 1, 2, 3 and one sample each; seed value = seed * 100003 + b (b = offset of the batch in the launch's remaining-question list), torch.manual_seed inside generate_batch, as aime24_eval. aime24_eval's avg@4 is --num-samples 4 under one seed (the 4 samples of a problem share one batch and RNG stream).",
+    "Scoring: aime24_eval.extract_answer / is_correct is the primary accuracy (falls back to the full text when </think> is missing). Strict accuracy (no answer without </think>) is reported separately.",
+    "Allocator: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True (as run_sleep_stage2.sbatch; run_aime24.sbatch leaves it unset) against fragmentation of the growing KV cache; numerics unchanged.",
+    "Hardware / Slurm: one A100 (40 or 80 GB), gpu partition, 4 h, 64G RAM; run_aime24.sbatch defaults to an H200, 32G, 8 h.",
+    "Timing: batched eager generation. Not comparable with the batch-1 CUDA Graph C/D runs."
+  ]
+}

@@ -1,12 +1,36 @@
-results/
-runs/
-logs/
+# Run outputs. Scripts write to results/<run>/, runs/<run>/ and logs/; none of that is tracked.
+# Only the small summaries in the folders re-included below are part of the repository.
+/results/*
+!/results/README.md
+!/results/desktop_rtx4070tisuper_6144/
+!/results/explorer_h200_32k/
+/runs/
+/logs/
+# raw generations / token streams and job logs, wherever they are
+*.jsonl
+*.log
+*.out
+*.err
+
+# Weights, Sleep experts, checkpoints and caches (supplied separately, see README)
+checkpoints/
+latest_experts/
 *.pt
+*.pth
+*.bin
 *.safetensors
+hf_cache/
+.cache/
+
+# Credentials
+.env
+*.pem
+*.key
+
+# Python, editors, OS
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
-.env
 .vscode/
 desktop.ini
 Thumbs.db

@@ -1,0 +1,28 @@
+{
+  "question_id": 60,
+  "tokens": 256,
+  "sample_seed": 12345,
+  "eager_tokens": 256,
+  "graph_tokens": 256,
+  "identical_sampled_tokens": true,
+  "first_divergence": null,
+  "eager_s": 37.89,
+  "graph_s": 5.67,
+  "graph_capture_s": 0.663,
+  "expert_activity": {
+    "layers_called": 36,
+    "expected_layers": 36,
+    "min_output_rms": 0.0002526822790969163,
+    "max_output_rms": 0.012577347457408905,
+    "all_finite": true,
+    "expert_param_dtypes": [
+      "torch.float32"
+    ],
+    "expert_output_dtypes": [
+      "torch.bfloat16"
+    ],
+    "on_vs_off_max_abs_logit_diff": 8.6875,
+    "passed": true
+  },
+  "passed": true
+}

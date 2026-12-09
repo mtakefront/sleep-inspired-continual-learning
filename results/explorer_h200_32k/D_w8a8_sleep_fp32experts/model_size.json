@@ -1,0 +1,1 @@
+{"files": ["<W8A8_DIR>/model.safetensors", "<EXPERTS_DIR>/experts.pt"], "bytes": {"w8a8": 4413906800, "experts": 237806887}, "GB": 4.65}

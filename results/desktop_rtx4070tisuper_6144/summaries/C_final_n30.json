@@ -1,0 +1,19 @@
+{
+  "completed": 30,
+  "correct": 12,
+  "accuracy_%": 40.0,
+  "ttft_ms": 77.3,
+  "tpot_ms": 35.72,
+  "e2e_s": 192.2,
+  "throughput_tok_s": 27.98,
+  "peak_vram_GB": 9.697,
+  "model_size_GB": 8.28,
+  "avg_output_tokens": 5377.8,
+  "truncation_rate_%": 60.0,
+  "thinking_closed_%": 43.3,
+  "answer_extracted_%": 43.3,
+  "total_e2e_s": 5765.3,
+  "int8_verification": {
+    "n/a (BF16)": 30
+  }
+}

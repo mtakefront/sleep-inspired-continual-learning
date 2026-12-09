@@ -1,0 +1,116 @@
+{
+  "protocol": {
+    "dataset": "HuggingFaceH4/aime_2024",
+    "split": "train",
+    "dataset_sha256": "64ee8780fb3370adeb91169ccd48b12de03dd9b92e49815d265164145be2102a",
+    "prompt": "aime24_eval.build_prompt(problem + '\\n\\n' + MATH_INSTRUCTION, enable_thinking=True)",
+    "instruction": "Please reason step by step, and put your final answer within \\boxed{}.",
+    "chat_template_sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+    "sampling": {
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0
+    },
+    "do_sample": true,
+    "max_new_tokens": 6144,
+    "batch_size": 1,
+    "seed": 0,
+    "seed_scheme": "torch.Generator('cuda').manual_seed(seed * 100003 + dataset index)",
+    "scoring": "aime24_eval.extract_answer / is_correct",
+    "attention": "sdpa",
+    "execution": "static KV cache (prompt + max_new_tokens), eager prefill, CUDA graph decode step, sampling outside the graph",
+    "bf16": "Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c",
+    "w8a8": "<W8A8_DIR>",
+    "experts": "<EXPERTS_DIR>",
+    "experts_sha256": "e553912057a8808e6af0b046c665eca8c9212ab297c12d7213191bf832538ba2",
+    "expert_compute": "FP32 (sleep_experts.LowRankExperts.forward, unchanged)",
+    "code_sha256": "e5e5f8ed63e81c09b79bccaa534bf245671080399d4f6f76b94d64c633b7beb3",
+    "env": {
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "platform": "Windows",
+      "torch": "2.11.0+cu128",
+      "cuda": "12.8",
+      "transformers": "5.21.0"
+    }
+  },
+  "config": "D: W8A8 Sleep",
+  "created": "2026-12-08 14:45:55",
+  "load": {
+    "w8a8_assembly": {
+      "replaced": 252,
+      "other_tensors_loaded": 146,
+      "other_tensors_identical_to_skeleton": 146,
+      "unmatched": [],
+      "projection_types": {
+        "down_proj": 36,
+        "gate_proj": 36,
+        "up_proj": 36,
+        "k_proj": 36,
+        "o_proj": 36,
+        "q_proj": 36,
+        "v_proj": 36
+      }
+    },
+    "expert_config": {
+      "num_experts": 5,
+      "rank": 64,
+      "top_k": 2,
+      "alpha": 128,
+      "layers": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35
+      ]
+    },
+    "attn_implementation": "sdpa",
+    "w8a8_modules": 252,
+    "plain_linear_outside_experts": 1,
+    "w8a8_weight_dtypes": {
+      "torch.int8": 252
+    },
+    "expert_layers": 36,
+    "expanded_mlps": 36,
+    "expert_param_dtypes": {
+      "torch.float32": 108
+    },
+    "gpu_mem_after_load_GB": 4.966
+  },
+  "model_size": {
+    "bytes": 4651713687,
+    "GB": 4.65
+  }
+}

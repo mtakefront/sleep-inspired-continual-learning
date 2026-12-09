@@ -1,0 +1,20 @@
+{
+  "state": "finished",
+  "configs": [
+    "B",
+    "A",
+    "D",
+    "C"
+  ],
+  "done": {
+    "B": 30,
+    "A": 30,
+    "D": 30,
+    "C": 30
+  },
+  "pid": 27544,
+  "updated": "2026-12-08 18:07:25",
+  "active_config": null,
+  "config_started": "2026-12-08 16:29:45",
+  "last": "C id 89"
+}
