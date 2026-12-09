@@ -480,11 +480,11 @@ sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch       # config D, seed 0,
 
 ## Results
 
-The verified summaries are in `results/` (see `results/README.md` for the file list, provenance and redactions). Numbers below are copied from those files. Every run answered all 30 questions once. Differences of one or two questions are within sampling noise.
+The verified summaries are in `results/` (see `results/README.md` for the file list, provenance and redactions). Numbers below are copied from those files. The local benchmark is the desktop protocol and the cluster benchmark is the Explorer protocol; hardware and software are listed in "The two INT8 benchmark protocols". Every run answered all 30 questions once. Differences of one or two questions are within sampling noise.
 
-### Desktop, RTX 4070 Ti SUPER: thinking mode, 6,144 new tokens, batch 1, CUDA Graph decode
+### Local benchmark: thinking mode, 6,144 new tokens, batch 1, CUDA Graph decode
 
-Source: `results/desktop_rtx4070tisuper_6144/CURRENT_SUMMARY.md`. All four configs finished 30/30 on 2026-12-08 (11:08–18:07 Boston time).
+Source: `results/local_6144/CURRENT_SUMMARY.md`. All four configs finished 30/30 on 2026-12-08 (11:08–18:07 Boston time).
 
 | Metric | A: BF16 Base | B: W8A8 Base | C: BF16 Sleep | D: W8A8 Sleep |
 |---|---|---|---|---|
@@ -512,9 +512,9 @@ Source: `results/desktop_rtx4070tisuper_6144/CURRENT_SUMMARY.md`. All four confi
   - Eager vs CUDA Graph sampled generation (256 tokens) was identical for every config.
   - Experts were active in C and D: all 36 expert layers ran, and turning the experts off changed the logits.
 
-### Explorer H200: thinking mode, 32,768-token context, batch sizes 19 and 11, batched eager
+### Cluster benchmark: thinking mode, 32,768-token context, batch sizes 19 and 11, batched eager
 
-Source: the cumulative reports in `results/explorer_h200_32k/*/reports/`. B ran as job 12500310 (2026-12-08 13:31–15:05 Boston time), D as job 12507228 (17:12–18:49). A and C were not run under this protocol.
+Source: the cumulative reports in `results/cluster_32k/*/reports/`. B ran as job 12500310 (2026-12-08 13:31–15:05 Boston time), D as job 12507228 (17:12–18:49). A and C were not run under this protocol.
 
 | Metric | B: W8A8 Base | D: W8A8 Sleep |
 |---|---|---|
@@ -536,10 +536,10 @@ Source: the cumulative reports in `results/explorer_h200_32k/*/reports/`. B ran 
   - The profiler counted fewer than 252 INT8 GEMM kernels in all 3 captures (B: 250, 249, 248; D: 249, 247, 246).
   - In the same captures, `aten::_int_mm` ran 252 times, all 252 W8A8 modules ran on `_int_mm` with 0 BF16 fallbacks, and the profiled logits equalled the unprofiled ones.
   - The batch's host-side counter check (252 `_int_mm` calls per step) would have stopped the run if it failed; the run completed.
-  - This matches the profiler under-count seen earlier on A100. The kernel count itself was not confirmed for these 11 questions.
+  - This matches the profiler under-count seen in earlier runs on another GPU model. The kernel count itself was not confirmed for these 11 questions.
   - Evidence: `diagnostics/int8_check_*.json`.
-- **Stale text in the saved H200 reports:** the "Differences" paragraph is fixed text in the runner and describes the runner's A100 variant, not these runs. The records show 30/30 on an NVIDIA H200. The saved reports are left unchanged.
-- **Smoke test:** the H200 smoke job 12500036 (H200 NVL, validation only) passed before the B run.
+- **Stale text in the saved cluster reports:** the "Differences" paragraph was fixed text in the runner and describes the GPU and Slurm settings of an earlier variant of the runner, not these runs. The saved reports are left unchanged; the GPU these runs used is recorded in each run's `meta.json`.
+- **Smoke test:** the cluster smoke job 12500036 (validation only) passed before the B run.
 
 **Do not compare across protocols:** the token limits (6,144 new vs 32,768 context), batch sizes, execution paths, GPUs and software versions all differ.
 
@@ -551,11 +551,11 @@ How the committed code relates to the code that produced the results. Hashes are
 |---|---|---|
 | `training/*.py`, `benchmarking/evaluation/*.py`, `notebooks/*`, `requirements.txt` | `origin/main` (3c49d1a), moved only | byte-identical; the Explorer and desktop copies have the same hashes (`aime24_eval.py` `7315a1c2`, `sleep_experts.py` `78be122e`, logged by both H200 jobs) |
 | `slurm/run_aime24.sbatch`, `run_aime25.sbatch`, `run_sleep_stage1.sbatch`, `run_sleep_stage2.sbatch` | `origin/main`, moved | **edited:** new script paths in comments and `python` lines, a repo-root check and the `PYTHONPATH` export; nothing else |
-| `benchmarking/desktop_6144/aime24_thinking_local.py` | desktop | byte-identical to the file that ran (mtime before launch). The run's `protocol.json` logs `code_sha256` `e5e5f8ed…`, a hash of the source of the timed/sampling/graph functions; recomputing it from this checkout gives the same value |
+| `benchmarking/desktop_6144/aime24_thinking_local.py` | desktop | **edited, report labels only:** `HEADER` and the summary title now read "Local benchmark" without the GPU name; otherwise identical to the file that ran (mtime before launch). The run's `protocol.json` logs `code_sha256` `e5e5f8ed…`, a hash of the source of the timed/sampling/graph functions; recomputing it from this checkout gives the same value |
 | `benchmarking/common/aime24_bench.py`, `aime24_graph_bench.py`, `aime24_graph_test.py`, `aime24_graph_ab30.py`, `bf16_smoke_test.py`; `quantization/runtime/*.py` | desktop = Explorer (same hashes) | byte-identical; the hashes match those logged by both H200 jobs (`687ddbaa`, `6260bcf9`, `0f057a87`, `5452ffd6`, `0f79db45`, `c41df870`, `02e0d3c8`) |
 | `benchmarking/common/aime24_ab30_timed.py` | Explorer H200 job directories | byte-identical to the version logged by both H200 jobs (`d79f90b3`); the H200 runners import only `Tee` from it. The desktop copy (`8ea89e70`) differs only in the INT8-incomplete policy of its own no-thinking driver and is not included |
-| `benchmarking/explorer_h200_32k/aime24_b_int8_thinking.py` | Explorer (logged `dd5ac1f4`) | **edited, one line**, and committed with LF line endings: the original had CRLF, which the repo's `.gitattributes` (`eol=lf`) normalizes. The fingerprint hash of `w8a8_int_mm.py` is now read via `inspect.getfile(W8A8Linear)` instead of a file next to the runner. Same value, so run fingerprints and run directories are unchanged |
-| `benchmarking/explorer_h200_32k/aime24_d_int8_fp32experts_thinking.py` | Explorer (logged `218af403`) | **edited, the same one line** |
+| `benchmarking/explorer_h200_32k/aime24_b_int8_thinking.py` | Explorer (logged `dd5ac1f4`) | **edited, one line**, and committed with LF line endings: the original had CRLF, which the repo's `.gitattributes` (`eol=lf`) normalizes. The fingerprint hash of `w8a8_int_mm.py` is now read via `inspect.getfile(W8A8Linear)` instead of a file next to the runner. Same value, so run fingerprints and run directories are unchanged. **Report output also edited:** titles start with "Cluster benchmark", the GPU-model row and GPU names are gone from the reports, and the "Differences" text no longer names GPUs and gives the job script's resources. None of this is in `runner_sha256`; existing `meta.json` files are not rewritten, new run directories get the new "Differences" text |
+| `benchmarking/explorer_h200_32k/aime24_d_int8_fp32experts_thinking.py` | Explorer (logged `218af403`) | **edited, the same one line and the same report-output changes** |
 | `benchmarking/explorer_h200_32k/aime24_expected_inputs.json` | Explorer = desktop | byte-identical (`5beaa0f2`) |
 | `slurm/run_aime24_b_int8_h200.sbatch`, `run_aime24_d_int8_fp32experts_h200.sbatch`, `smoke_aime24_b_int8_h200.sbatch` | Explorer (`145b47b0`, `3f0d6003`, `0f24feb2`) | **edited:** scratch paths → repo-relative paths, `W8A8_DIR` / `EXPERTS_DIR`; log paths → `logs/`; account line removed; comments updated (A100 → H200). Resources, preflight, recovery logic and Python arguments unchanged. The smoke script's unreachable done-threshold now reads 30 instead of 120 (it runs `--validate-only`, which saves no records) |
 | `slurm/create_dl_env_v2.sbatch` | desktop | **edited:** lock-file default → `envs/explorer-pydl-requirements-lock.txt`, log → `logs/` |
@@ -563,7 +563,7 @@ How the committed code relates to the code that produced the results. Hashes are
 | `envs/desktop-win-cu128-requirements.txt` | desktop `requirements-llmc-win.txt` | copied; torch / transformers match the desktop run's `protocol.json` |
 | `quantization/compression/quantize_w8a8.py` | desktop | byte-identical (`bf769695`) to the copy saved next to the reported checkpoint. The checkpoint does not record the script's hash, so the link is by location and time (script 02:08, checkpoint 02:13 on 2026-12-06) |
 | `quantization/compression/recipe.yaml`, `quantization_info.json` | the reported checkpoint directory | copied, CRLF → LF |
-| `results/**` | desktop run directory and Explorer job directories | copied; private paths replaced by `<W8A8_DIR>` / `<EXPERTS_DIR>`; numbers unchanged |
+| `results/**` | desktop run directory (`results/local_6144/`) and Explorer job directories (`results/cluster_32k/`) | copied; private paths replaced by `<W8A8_DIR>` / `<EXPERTS_DIR>`; numbers unchanged |
 
 **Not verified:**
 - **Expert checkpoint:** which training run (code version, job, settings) produced the Stage 2 `experts.pt` (`e5539120…`). It arrived without a training log.

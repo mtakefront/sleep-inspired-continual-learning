@@ -60,7 +60,7 @@ VALIDATE_TOKENS = 256
 VALIDATE_SEED = 12345
 WARMUP_SEED = 999
 THINK_END = "</think>"
-HEADER = "RTX 4070 Ti SUPER (local desktop), thinking mode, max_new_tokens 6144, batch size 1, seed 0"
+HEADER = "Local benchmark: thinking mode, max_new_tokens 6144, batch size 1, seed 0"
 
 
 def now():
@@ -386,7 +386,7 @@ DEFS = ("Definitions: accuracy = correct / completed (no extracted answer = inco
 def write_reports(args, out, allq, sizes, milestone=None):
     recs = {c: ab.read_jsonl(out / c / "generations.jsonl") for c in args.configs}
     cols = {c: metrics([recs[c][q["id"]] for q in allq if q["id"] in recs[c]], sizes[c]["GB"]) for c in args.configs}
-    md = [f"# AIME24 local benchmark - current summary ({now()} Boston time)", "", f"**{HEADER}.** Sampling T 0.6, top_p 0.95, "
+    md = [f"# AIME24 Local benchmark - current summary ({now()} Boston time)", "", f"**{HEADER}.** Sampling T 0.6, top_p 0.95, "
           f"top_k 20, min_p 0; per-question seed = 100003*seed + dataset index. CUDA Graph decode, static KV cache "
           f"(prompt + 6144), SDPA. Experts: {args.experts} (experts.pt sha256 {args.experts_sha[:16]}...), FP32 expert compute.",
           "", f"Run order: {' -> '.join(args.configs)}. Completed: " + ", ".join(f"{c} {len(recs[c])}/30" for c in args.configs),

@@ -2,8 +2,8 @@
 # Only the small summaries in the folders re-included below are part of the repository.
 /results/*
 !/results/README.md
-!/results/desktop_rtx4070tisuper_6144/
-!/results/explorer_h200_32k/
+!/results/local_6144/
+!/results/cluster_32k/
 /runs/
 /logs/
 # raw generations / token streams and job logs, wherever they are

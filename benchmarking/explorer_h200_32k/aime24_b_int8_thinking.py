@@ -67,9 +67,9 @@ DIFFERENCES = [
     "max_new_tokens = 32768 - longest prompt over all 30 problems, the same for every seed and resume. aime24_eval takes "
     "the longest prompt over the generations still to run, so its value can change when it resumes (identical on a "
     "fresh full run).",
-    "Batch size: aime24_eval.auto_batch_size on the allocated A100 after loading (free memory, 32768-token sequences). "
+    "Batch size: aime24_eval.auto_batch_size on the allocated GPU after loading (free memory, 32768-token sequences). "
     "Batches are re-planned over the remaining questions of a seed at every launch, as aime24_eval does on resume. Batch "
-    "composition, and so the sampled tokens, depend on the GPU variant (40 vs 80 GB give different batch sizes).",
+    "composition, and so the sampled tokens, depend on the GPU memory (different memory sizes give different batch sizes).",
     "Seeds: separate runs with seed 0, 1, 2, 3 and one sample each; seed value = seed * 100003 + b (b = offset of the batch "
     "in the launch's remaining-question list), torch.manual_seed inside generate_batch, as aime24_eval. aime24_eval's "
     "avg@4 is --num-samples 4 under one seed (the 4 samples of a problem share one batch and RNG stream).",
@@ -77,7 +77,8 @@ DIFFERENCES = [
     "is missing). Strict accuracy (no answer without </think>) is reported separately.",
     "Allocator: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True (as run_sleep_stage2.sbatch; run_aime24.sbatch leaves it "
     "unset) against fragmentation of the growing KV cache; numerics unchanged.",
-    "Hardware / Slurm: one A100 (40 or 80 GB), gpu partition, 4 h, 64G RAM; run_aime24.sbatch defaults to an H200, 32G, 8 h.",
+    "Hardware / Slurm: one GPU of the type run_aime24.sbatch requests (checked by the job script's preflight), gpu-short "
+    "partition, 2 h, 32G RAM; run_aime24.sbatch: gpu partition, 32G, 8 h.",
     "Timing: batched eager generation. Not comparable with the batch-1 CUDA Graph C/D runs.",
 ]
 
@@ -437,7 +438,7 @@ def metrics(R, size_gb):
             "missing_answers": sum(r["pred"] is None for r in R), "missing_answers_strict": sum(r["pred_strict_after_think"] is None for r in R),
             "thinking_not_closed": sum(not r["thinking_closed"] for r in R), "answers_from_fallback": sum(r["answer_from_fallback"] for r in R),
             "int8_verification_incomplete": sorted({(r["seed"], r["batch_offset_b"], r["batch_ids"][0]) for r in R if r["int8_verification"] != "verified"}),
-            "gpus": dict(Counter(f"{r['gpu']} ({r['gpu_total_GB']} GB)" for r in R)), "batch_sizes": dict(Counter(r["batch_size"] for r in R)),
+            "batch_sizes": dict(Counter(r["batch_size"] for r in R)),
             "batches": len(batches)}
 
 
@@ -465,13 +466,13 @@ def report(args, recs, problems, seed, title, stem, size_gb):
            f"| Thinking block not closed | {m['thinking_not_closed']} |",
            f"| Strict accuracy (answer only after </think>) (%) / missing | {m['accuracy_strict_%']} / {m['missing_answers_strict']} |",
            f"| INT8 verification incomplete (seed, b, first id) | {m['int8_verification_incomplete']} |",
-           f"| GPU models (records) | {m['gpus']} |", f"| Batch sizes (records) / batches | {m['batch_sizes']} / {m['batches']} |"]
+           f"| Batch sizes (records) / batches | {m['batch_sizes']} / {m['batches']} |"]
     gpus = sorted({r["gpu"] for r in R})
-    if len(gpus) > 1:                                                     # timings never pooled across A100 models
-        md += ["", "Timings by GPU model:"]
-        for g in gpus:
+    if len(gpus) > 1:                                                     # timings never pooled across GPU models
+        md += ["", "Timings by GPU type (records from different GPU types are not pooled):"]
+        for gi, g in enumerate(gpus, 1):
             mg = metrics([r for r in R if r["gpu"] == g], size_gb)
-            md += ["", f"**{g}**: {mg['questions']} question(s), batch sizes {mg['batch_sizes']}", "", f"| Metric | {COLUMN} |", "|---|---|"]
+            md += ["", f"**GPU type {gi}**: {mg['questions']} question(s), batch sizes {mg['batch_sizes']}", "", f"| Metric | {COLUMN} |", "|---|---|"]
             md += [f"| {name} | {fn(mg)} |" for name, fn in ROWS[1:6]]
     md += ["", "| id | gold | pred | ok | strict pred | tokens | trunc | </think> | prompt tok | batch (b, size) | seed value | E2E s | INT8 |",
            "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -686,8 +687,8 @@ def main():
                 ids_s = f"{grp[0]['id']}-{grp[-1]['id']}"
                 stem = f"seed{seed}_group{gi}_ids{ids_s}"
                 if all((seed, p["id"]) in recs for p in grp) and not (out / "reports" / f"{stem}.md").exists():
-                    report(args, recs, grp, seed, f"Seed {seed}, group {gi} (AIME24 ids {ids_s}): B W8A8 INT8 base, thinking", stem, size_gb)
-            report(args, recs, problems, seed, f"Seed {seed}, cumulative: B W8A8 INT8 base, thinking", f"seed{seed}_cumulative", size_gb)
+                    report(args, recs, grp, seed, f"Cluster benchmark - seed {seed}, group {gi} (AIME24 ids {ids_s}): B W8A8 INT8 base, thinking", stem, size_gb)
+            report(args, recs, problems, seed, f"Cluster benchmark - seed {seed}, cumulative: B W8A8 INT8 base, thinking", f"seed{seed}_cumulative", size_gb)
             seeds_summary(args, recs, problems, args.seeds, meta)
         s = seeds_summary(args, recs, problems, args.seeds, meta)
         print(f"=== seed {seed} finished; seeds complete {s['seeds_complete']}; {s.get('label', '')} {s.get('per_seed_accuracy_%', '')}", flush=True)

@@ -7,9 +7,10 @@ Not included: raw generations (`generations.jsonl`, `tokens.jsonl`), job logs, c
 ## What was changed when copying
 
 - **Paths only.** Private absolute paths were replaced with `<W8A8_DIR>` (the W8A8 checkpoint folder) and `<EXPERTS_DIR>` (the Stage 2 expert folder). Nothing else was changed: no number, hash or label.
-- **Stale report text.** The H200 reports' "Differences from Yogesh's aime24_eval run" paragraph is fixed text in the runner and describes the runner's A100 variant, not these runs. The records themselves show an NVIDIA H200. That text was left as saved.
+- **Stale report text.** The cluster reports' "Differences from Yogesh's aime24_eval run" paragraph was fixed text in the runner and describes the GPU and Slurm settings of an earlier variant of the runner, not these runs. That text was left as saved; the GPU these runs used is recorded in each run's `meta.json`.
+- **Folder names.** The folders are named by benchmark (`local_6144/`, `cluster_32k/`); no file inside was changed by the renaming.
 
-## `desktop_rtx4070tisuper_6144/`: RTX 4070 Ti SUPER, thinking mode, 6,144 new tokens, batch 1
+## Local benchmark (`local_6144/`): thinking mode, 6,144 new tokens, batch 1
 
 Configs A, B, C and D, 30/30 each. The run was one process on 2026-12-08, 11:08:52–18:07:25 Boston time, in the order B → A → D → C. Runner: `benchmarking/desktop_6144/aime24_thinking_local.py`.
 
@@ -26,15 +27,15 @@ Configs A, B, C and D, 30/30 each. The run was one process on 2026-12-08, 11:08:
 
 INT8 status: B and D verified on 30/30 questions. The profiler counted 252 INT8 GEMMs per graph replay, graph logits equalled eager logits, and every W8A8 module ran `torch._int_mm`.
 
-## `explorer_h200_32k/`: NVIDIA H200, thinking mode, 32,768-token context, batch sizes 19 and 11
+## Cluster benchmark (`cluster_32k/`): thinking mode, 32,768-token context, batch sizes 19 and 11
 
-Configs B and D only, 30/30 each. Runners: `benchmarking/explorer_h200_32k/`.
+Configs B and D only, 30/30 each. Runners: `aime24_b_int8_thinking.py` (B) and `aime24_d_int8_fp32experts_thinking.py` (D); paths and commands are in the main README.
 
 | Folder | Job | Slurm (Boston time) |
 |---|---|---|
 | `B_w8a8_base/` | 12500310, node d4053 | submitted 11:35:43, ran 13:31:10–15:05:40 on 2026-12-08, COMPLETED |
 | `D_w8a8_sleep_fp32experts/` | 12507228, node d4052 | submitted 15:44:44, ran 17:12:38–18:49:08 on 2026-12-08, COMPLETED |
-| `B_smoke_validation/` | 12500036, H200 NVL | 11:27:45–11:31:22, validation only, PASSED |
+| `B_smoke_validation/` | 12500036 | 11:27:45–11:31:22, validation only, PASSED |
 
 Files in each config folder:
 
