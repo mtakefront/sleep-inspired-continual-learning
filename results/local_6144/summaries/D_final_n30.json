@@ -1,0 +1,19 @@
+{
+  "completed": 30,
+  "correct": 10,
+  "accuracy_%": 33.3,
+  "ttft_ms": 151.8,
+  "tpot_ms": 37.71,
+  "e2e_s": 202.9,
+  "throughput_tok_s": 26.5,
+  "peak_vram_GB": 6.03,
+  "model_size_GB": 4.65,
+  "avg_output_tokens": 5378.3,
+  "truncation_rate_%": 63.3,
+  "thinking_closed_%": 40.0,
+  "answer_extracted_%": 36.7,
+  "total_e2e_s": 6088.1,
+  "int8_verification": {
+    "verified": 30
+  }
+}

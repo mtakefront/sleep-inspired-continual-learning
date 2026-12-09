@@ -1,13 +1,13 @@
 #!/bin/bash
 # =============================================================================
 # Sleep Stage 1 (memory consolidation) for Qwen3-4B.
-# Submit from inside the sleep-inspired-continual-learning folder on Explorer:
+# Submit from the repository root (the sleep-inspired-continual-learning folder) on Explorer:
 #
 #   mkdir -p logs
-#   sbatch --time=00:45:00 run_sleep_stage1.sbatch --steps 2 --batch-size 4 --gen-len 256 --run-name sleep_smoke
+#   sbatch --time=00:45:00 slurm/run_sleep_stage1.sbatch --steps 2 --batch-size 4 --gen-len 256 --run-name sleep_smoke
 #                                                    # quick test first
-#   sbatch run_sleep_stage1.sbatch                   # full run (H200)
-#   sbatch --gres=gpu:a100:1 run_sleep_stage1.sbatch # or an A100
+#   sbatch slurm/run_sleep_stage1.sbatch                   # full run (H200)
+#   sbatch --gres=gpu:a100:1 slurm/run_sleep_stage1.sbatch # or an A100
 #
 # Resumable: if the job hits its time limit, submit the same command again.
 # Anything after the script name is passed to sleep_stage1.py.
@@ -25,6 +25,9 @@
 
 set -eo pipefail
 cd "$SLURM_SUBMIT_DIR"
+[ -f training/sleep_experts.py ] || { echo "Submit from the repository root: sbatch slurm/<script>.sbatch"; exit 1; }
+# The scripts import each other across folders (see README, "Python path")
+export PYTHONPATH="$PWD/training:$PWD/benchmarking/evaluation:$PWD/benchmarking/common:$PWD/quantization/runtime${PYTHONPATH:+:$PYTHONPATH}"
 
 module load anaconda3/2024.06 cuda/12.8.0
 eval "$(conda shell.bash hook)"
@@ -38,6 +41,6 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True   # less memory fragment
 echo "Job $SLURM_JOB_ID on $(hostname) - $(date)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 
-python sleep_stage1.py "$@"
+python training/sleep_stage1.py "$@"
 
 echo "Finished $(date)"

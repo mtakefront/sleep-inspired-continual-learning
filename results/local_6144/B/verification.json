@@ -1,0 +1,13 @@
+{
+  "question_id": 60,
+  "tokens": 256,
+  "sample_seed": 12345,
+  "eager_tokens": 256,
+  "graph_tokens": 256,
+  "identical_sampled_tokens": true,
+  "first_divergence": null,
+  "eager_s": 31.12,
+  "graph_s": 5.23,
+  "graph_capture_s": 0.617,
+  "passed": true
+}

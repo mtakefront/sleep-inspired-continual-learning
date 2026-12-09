@@ -1,0 +1,145 @@
+{
+  "seed": 0,
+  "ids": [
+    "79",
+    "80",
+    "81",
+    "82",
+    "83",
+    "84",
+    "85",
+    "86",
+    "87",
+    "88",
+    "89"
+  ],
+  "gpu": "NVIDIA H200",
+  "gpu_total_GB": 150.1,
+  "check": {
+    "status": "INT8 verification incomplete",
+    "batch_rows": 11,
+    "padded_prompt_tokens": 416,
+    "attempts": [
+      {
+        "attempt": 1,
+        "logits_equal_unprofiled": true,
+        "int8_gemm_kernels": 250,
+        "op_and_host_check_failures": [],
+        "aten_op_calls": {
+          "aten::_int_mm": 252,
+          "aten::mm": 1
+        },
+        "kernel_launches_by_class": {
+          "non_gemm": 7418,
+          "int8_gemm": 250,
+          "bf16_gemm": 36
+        },
+        "int8_gemm_kernel_names": {
+          "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_64x64_128x6_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_64x64_": 250
+        },
+        "w8a8": {
+          "modules": 252,
+          "modules_called": 252,
+          "modules_on_int_mm": 252,
+          "int_mm_calls": 252,
+          "bf16_fallback_calls": 0,
+          "padded_calls": 252,
+          "real_rows": 2772,
+          "padded_rows": 1512,
+          "calls_per_module_min_max": [
+            1,
+            1
+          ],
+          "io_dtypes(x_q, W, acc, s_x)": [
+            [
+              "torch.int8",
+              "torch.int8",
+              "torch.int32",
+              "torch.bfloat16"
+            ]
+          ]
+        }
+      },
+      {
+        "attempt": 2,
+        "logits_equal_unprofiled": true,
+        "int8_gemm_kernels": 249,
+        "op_and_host_check_failures": [],
+        "aten_op_calls": {
+          "aten::_int_mm": 252,
+          "aten::mm": 1
+        },
+        "kernel_launches_by_class": {
+          "non_gemm": 7375,
+          "int8_gemm": 249,
+          "bf16_gemm": 35
+        },
+        "int8_gemm_kernel_names": {
+          "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_64x64_128x6_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_64x64_": 249
+        },
+        "w8a8": {
+          "modules": 252,
+          "modules_called": 252,
+          "modules_on_int_mm": 252,
+          "int_mm_calls": 252,
+          "bf16_fallback_calls": 0,
+          "padded_calls": 252,
+          "real_rows": 2772,
+          "padded_rows": 1512,
+          "calls_per_module_min_max": [
+            1,
+            1
+          ],
+          "io_dtypes(x_q, W, acc, s_x)": [
+            [
+              "torch.int8",
+              "torch.int8",
+              "torch.int32",
+              "torch.bfloat16"
+            ]
+          ]
+        }
+      },
+      {
+        "attempt": 3,
+        "logits_equal_unprofiled": true,
+        "int8_gemm_kernels": 248,
+        "op_and_host_check_failures": [],
+        "aten_op_calls": {
+          "aten::_int_mm": 252,
+          "aten::mm": 1
+        },
+        "kernel_launches_by_class": {
+          "non_gemm": 7365,
+          "int8_gemm": 248,
+          "bf16_gemm": 35
+        },
+        "int8_gemm_kernel_names": {
+          "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_64x64_128x6_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_64x64_": 248
+        },
+        "w8a8": {
+          "modules": 252,
+          "modules_called": 252,
+          "modules_on_int_mm": 252,
+          "int_mm_calls": 252,
+          "bf16_fallback_calls": 0,
+          "padded_calls": 252,
+          "real_rows": 2772,
+          "padded_rows": 1512,
+          "calls_per_module_min_max": [
+            1,
+            1
+          ],
+          "io_dtypes(x_q, W, acc, s_x)": [
+            [
+              "torch.int8",
+              "torch.int8",
+              "torch.int32",
+              "torch.bfloat16"
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

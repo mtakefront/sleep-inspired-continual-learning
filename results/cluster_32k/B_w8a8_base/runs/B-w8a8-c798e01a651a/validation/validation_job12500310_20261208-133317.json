@@ -1,0 +1,298 @@
+{
+  "time": "2026-12-08 13:32:51",
+  "job": "12500310",
+  "gpu": "NVIDIA H200",
+  "gpu_total_GB": 150.1,
+  "model": {
+    "replaced": 252,
+    "other_tensors_loaded": 146,
+    "other_tensors_identical_to_skeleton": 146,
+    "unmatched": [],
+    "projection_types": {
+      "down_proj": 36,
+      "gate_proj": 36,
+      "up_proj": 36,
+      "k_proj": 36,
+      "o_proj": 36,
+      "q_proj": 36,
+      "v_proj": 36
+    },
+    "w8a8_modules": 252,
+    "plain_linear": [
+      "lm_head"
+    ],
+    "w8a8_weight_dtypes": {
+      "torch.int8": 252
+    },
+    "mlp_classes": {
+      "Qwen3MLP": 36
+    },
+    "expert_modules": [],
+    "expert_params": [],
+    "attn_implementation": "sdpa",
+    "model_commit": null,
+    "gpu_mem_after_load_GB": 4.418
+  },
+  "eager_batch1_prefill_decode": {
+    "prefill": {
+      "input_tokens": 156,
+      "aten_op_calls": {
+        "aten::_int_mm": 252,
+        "aten::mm": 1
+      },
+      "kernel_launches_by_class": {
+        "non_gemm": 6795,
+        "int8_gemm": 252,
+        "other_gemm": 72
+      },
+      "int8_gemm_kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_64x64_128x6_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_64x64_": 180,
+        "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_128x64_128x3_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_128x6": 72
+      },
+      "w8a8": {
+        "modules": 252,
+        "modules_called": 252,
+        "modules_on_int_mm": 252,
+        "int_mm_calls": 252,
+        "bf16_fallback_calls": 0,
+        "padded_calls": 0,
+        "real_rows": 39312,
+        "padded_rows": 0,
+        "calls_per_module_min_max": [
+          1,
+          1
+        ],
+        "io_dtypes(x_q, W, acc, s_x)": [
+          [
+            "torch.int8",
+            "torch.int8",
+            "torch.int32",
+            "torch.bfloat16"
+          ]
+        ]
+      }
+    },
+    "decode_step": {
+      "input_tokens": 1,
+      "aten_op_calls": {
+        "aten::_int_mm": 252,
+        "aten::mm": 1
+      },
+      "kernel_launches_by_class": {
+        "non_gemm": 7294,
+        "int8_gemm": 252,
+        "other_gemm": 72
+      },
+      "int8_gemm_kernels": {
+        "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_64x64_128x6_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_64x64_": 252
+      },
+      "w8a8": {
+        "modules": 252,
+        "modules_called": 252,
+        "modules_on_int_mm": 252,
+        "int_mm_calls": 252,
+        "bf16_fallback_calls": 0,
+        "padded_calls": 252,
+        "real_rows": 252,
+        "padded_rows": 4032,
+        "calls_per_module_min_max": [
+          1,
+          1
+        ],
+        "io_dtypes(x_q, W, acc, s_x)": [
+          [
+            "torch.int8",
+            "torch.int8",
+            "torch.int32",
+            "torch.bfloat16"
+          ]
+        ]
+      }
+    },
+    "passed": true,
+    "failures": []
+  },
+  "batched_decode_int8": {
+    "status": "verified",
+    "batch_rows": 19,
+    "padded_prompt_tokens": 220,
+    "attempts": [
+      {
+        "attempt": 1,
+        "logits_equal_unprofiled": true,
+        "int8_gemm_kernels": 252,
+        "op_and_host_check_failures": [],
+        "aten_op_calls": {
+          "aten::_int_mm": 252,
+          "aten::mm": 1
+        },
+        "kernel_launches_by_class": {
+          "non_gemm": 7022,
+          "int8_gemm": 252,
+          "bf16_gemm": 36
+        },
+        "int8_gemm_kernel_names": {
+          "void cutlass::Kernel2<cutlass_80_tensorop_i16832gemm_s8_64x64_128x6_tn_align16>(cutlass_80_tensorop_i16832gemm_s8_64x64_": 252
+        },
+        "w8a8": {
+          "modules": 252,
+          "modules_called": 252,
+          "modules_on_int_mm": 252,
+          "int_mm_calls": 252,
+          "bf16_fallback_calls": 0,
+          "padded_calls": 0,
+          "real_rows": 4788,
+          "padded_rows": 0,
+          "calls_per_module_min_max": [
+            1,
+            1
+          ],
+          "io_dtypes(x_q, W, acc, s_x)": [
+            [
+              "torch.int8",
+              "torch.int8",
+              "torch.int32",
+              "torch.bfloat16"
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  "short_generation": {
+    "rows": 19,
+    "max_new_tokens": 256,
+    "steps": 256,
+    "clock_steps": 256,
+    "first_token_is_think": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "num_tokens": [
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256,
+      256
+    ],
+    "aime24_eval_pred": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "strict_pred": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "gen_kwargs": {
+      "max_new_tokens": 256,
+      "do_sample": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "pad_token_id": 151643
+    },
+    "host_counter": {
+      "modules": 252,
+      "modules_called": 252,
+      "modules_on_int_mm": 252,
+      "int_mm_calls": 64512,
+      "bf16_fallback_calls": 0,
+      "padded_calls": 0,
+      "real_rows": 2274300,
+      "padded_rows": 0,
+      "calls_per_module_min_max": [
+        256,
+        256
+      ],
+      "io_dtypes(x_q, W, acc, s_x)": [
+        [
+          "torch.int8",
+          "torch.int8",
+          "torch.int32",
+          "torch.bfloat16"
+        ]
+      ],
+      "generated_steps": 256,
+      "passed": true
+    },
+    "text_head": "<think>\nOkay, so Aya walks 9 kilometers every morning. There's some information about her walking speed and the time it takes her, including time spent at the coffee shop. The problem is asking for the time it takes her when she walks at a speed of s + 1/2 km/h, including the same t minutes at the c"
+  },
+  "full_size_memory": {
+    "batch_size": 19,
+    "cache_positions": 32768,
+    "logits_finite": true,
+    "kv_cache_GB": 91.8,
+    "peak_allocated_GB": 98.8,
+    "peak_reserved_GB": 98.83,
+    "gpu_total_GB": 150.12,
+    "passed": true
+  },
+  "planned_batch_size": 19,
+  "passed": true,
+  "failures": []
+}

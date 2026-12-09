@@ -1,0 +1,384 @@
+{
+  "model": "W8A8 INT8 <W8A8_DIR> on Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c",
+  "dataset": "HuggingFaceH4/aime_2024",
+  "thinking": true,
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0
+  },
+  "run_name": "B-w8a8-c798e01a651a",
+  "experts": null,
+  "max_new_tokens": 32352,
+  "seed": 0,
+  "problems": 30,
+  "samples_per_problem": 1,
+  "completed_generations": 30,
+  "expected_generations": 30,
+  "avg@1 (pass@1) %": 70.0,
+  "truncated_generations": 0,
+  "avg_generated_tokens": 14215,
+  "per_problem": [
+    {
+      "id": "60",
+      "gold": 204,
+      "preds": [
+        204
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "204",
+      "avg_tokens": 3702,
+      "truncated": 0
+    },
+    {
+      "id": "61",
+      "gold": 113,
+      "preds": [
+        113
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "113",
+      "avg_tokens": 12665,
+      "truncated": 0
+    },
+    {
+      "id": "62",
+      "gold": 371,
+      "preds": [
+        365
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "365",
+      "avg_tokens": 26220,
+      "truncated": 0
+    },
+    {
+      "id": "63",
+      "gold": 385,
+      "preds": [
+        16
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "16",
+      "avg_tokens": 27464,
+      "truncated": 0
+    },
+    {
+      "id": "64",
+      "gold": 110,
+      "preds": [
+        134
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "134",
+      "avg_tokens": 10743,
+      "truncated": 0
+    },
+    {
+      "id": "65",
+      "gold": 104,
+      "preds": [
+        104
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "104",
+      "avg_tokens": 13169,
+      "truncated": 0
+    },
+    {
+      "id": "66",
+      "gold": 721,
+      "preds": [
+        721
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "721",
+      "avg_tokens": 19239,
+      "truncated": 0
+    },
+    {
+      "id": "67",
+      "gold": 25,
+      "preds": [
+        25
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "25",
+      "avg_tokens": 5623,
+      "truncated": 0
+    },
+    {
+      "id": "68",
+      "gold": 809,
+      "preds": [
+        809
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "809",
+      "avg_tokens": 13014,
+      "truncated": 0
+    },
+    {
+      "id": "69",
+      "gold": 116,
+      "preds": [
+        116
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "116",
+      "avg_tokens": 5493,
+      "truncated": 0
+    },
+    {
+      "id": "70",
+      "gold": 104,
+      "preds": [
+        107
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "107",
+      "avg_tokens": 27480,
+      "truncated": 0
+    },
+    {
+      "id": "71",
+      "gold": 294,
+      "preds": [
+        294
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "294",
+      "avg_tokens": 7395,
+      "truncated": 0
+    },
+    {
+      "id": "72",
+      "gold": 540,
+      "preds": [
+        540
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "540",
+      "avg_tokens": 5981,
+      "truncated": 0
+    },
+    {
+      "id": "73",
+      "gold": 197,
+      "preds": [
+        8603
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "8603",
+      "avg_tokens": 22055,
+      "truncated": 0
+    },
+    {
+      "id": "74",
+      "gold": 480,
+      "preds": [
+        480
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "480",
+      "avg_tokens": 9404,
+      "truncated": 0
+    },
+    {
+      "id": "75",
+      "gold": 73,
+      "preds": [
+        73
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "73",
+      "avg_tokens": 6497,
+      "truncated": 0
+    },
+    {
+      "id": "76",
+      "gold": 468,
+      "preds": [
+        468
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "468",
+      "avg_tokens": 9147,
+      "truncated": 0
+    },
+    {
+      "id": "77",
+      "gold": 601,
+      "preds": [
+        601
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "601",
+      "avg_tokens": 17652,
+      "truncated": 0
+    },
+    {
+      "id": "78",
+      "gold": 23,
+      "preds": [
+        23
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "23",
+      "avg_tokens": 9841,
+      "truncated": 0
+    },
+    {
+      "id": "79",
+      "gold": 321,
+      "preds": [
+        321
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "321",
+      "avg_tokens": 10475,
+      "truncated": 0
+    },
+    {
+      "id": "80",
+      "gold": 211,
+      "preds": [
+        211
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "211",
+      "avg_tokens": 28546,
+      "truncated": 0
+    },
+    {
+      "id": "81",
+      "gold": 315,
+      "preds": [
+        15
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "15",
+      "avg_tokens": 11207,
+      "truncated": 0
+    },
+    {
+      "id": "82",
+      "gold": 236,
+      "preds": [
+        236
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "236",
+      "avg_tokens": 11511,
+      "truncated": 0
+    },
+    {
+      "id": "83",
+      "gold": 45,
+      "preds": [
+        45
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "45",
+      "avg_tokens": 14428,
+      "truncated": 0
+    },
+    {
+      "id": "84",
+      "gold": 33,
+      "preds": [
+        33
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "33",
+      "avg_tokens": 6592,
+      "truncated": 0
+    },
+    {
+      "id": "85",
+      "gold": 80,
+      "preds": [
+        240
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "240",
+      "avg_tokens": 30715,
+      "truncated": 0
+    },
+    {
+      "id": "86",
+      "gold": 55,
+      "preds": [
+        55
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "55",
+      "avg_tokens": 5508,
+      "truncated": 0
+    },
+    {
+      "id": "87",
+      "gold": 699,
+      "preds": [
+        699
+      ],
+      "correct": 1,
+      "samples": 1,
+      "majority": "699",
+      "avg_tokens": 19628,
+      "truncated": 0
+    },
+    {
+      "id": "88",
+      "gold": 127,
+      "preds": [
+        7
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "7",
+      "avg_tokens": 27469,
+      "truncated": 0
+    },
+    {
+      "id": "89",
+      "gold": 902,
+      "preds": [
+        2
+      ],
+      "correct": 0,
+      "samples": 1,
+      "majority": "2",
+      "avg_tokens": 7582,
+      "truncated": 0
+    }
+  ]
+}
