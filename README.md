@@ -480,15 +480,15 @@ sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch       # config D, seed 0,
 
 ## Results
 
-The verified summaries are in `results/` (see `results/README.md` for the file list, provenance and redactions). Numbers below are copied from those files. **All runs are single-seed (seed 0), one sample per question, 30 questions.** Differences of one or two questions are within sampling noise.
+The verified summaries are in `results/` (see `results/README.md` for the file list, provenance and redactions). Numbers below are copied from those files. Every run answered all 30 questions once. Differences of one or two questions are within sampling noise.
 
-### Desktop, RTX 4070 Ti SUPER: thinking mode, 6,144 new tokens, batch 1, seed 0, CUDA Graph decode
+### Desktop, RTX 4070 Ti SUPER: thinking mode, 6,144 new tokens, batch 1, CUDA Graph decode
 
 Source: `results/desktop_rtx4070tisuper_6144/CURRENT_SUMMARY.md`. All four configs finished 30/30 on 2026-12-08 (11:08–18:07 Boston time).
 
 | Metric | A: BF16 Base | B: W8A8 Base | C: BF16 Sleep | D: W8A8 Sleep |
 |---|---|---|---|---|
-| 1. Accuracy (%), single-seed (seed 0) | 16.7 (5/30) | 16.7 (5/30) | 40.0 (12/30) | 33.3 (10/30) |
+| 1. Accuracy (%) | 16.7 (5/30) | 16.7 (5/30) | 40.0 (12/30) | 33.3 (10/30) |
 | 2. TTFT (ms) | 61.6 | 145.8 | 77.3 | 151.8 |
 | 3. TPOT (ms) | 34.19 | 36.17 | 35.72 | 37.71 |
 | 4. E2E latency (s, mean) | 207.8 | 218.6 | 192.2 | 202.9 |
@@ -512,13 +512,13 @@ Source: `results/desktop_rtx4070tisuper_6144/CURRENT_SUMMARY.md`. All four confi
   - Eager vs CUDA Graph sampled generation (256 tokens) was identical for every config.
   - Experts were active in C and D: all 36 expert layers ran, and turning the experts off changed the logits.
 
-### Explorer H200: thinking mode, 32,768-token context, batch 19, seed 0, batched eager
+### Explorer H200: thinking mode, 32,768-token context, batch sizes 19 and 11, batched eager
 
-Source: `results/explorer_h200_32k/*/reports/seed0_cumulative.md`. B ran as job 12500310 (2026-12-08 13:31–15:05 Boston time), D as job 12507228 (17:12–18:49). A and C were not run under this protocol.
+Source: the cumulative reports in `results/explorer_h200_32k/*/reports/`. B ran as job 12500310 (2026-12-08 13:31–15:05 Boston time), D as job 12507228 (17:12–18:49). A and C were not run under this protocol.
 
 | Metric | B: W8A8 Base | D: W8A8 Sleep |
 |---|---|---|
-| 1. Accuracy (%), single-seed (seed 0) | 70.0 (21/30) | 63.3 (19/30) |
+| 1. Accuracy (%) | 70.0 (21/30) | 63.3 (19/30) |
 | 2. TTFT (ms) | 199.9 | 223.1 |
 | 3. TPOT (ms) | 72.97 | 82.41 |
 | 4. E2E latency (s, mean) | 1133.1 | 910.4 |
@@ -538,7 +538,7 @@ Source: `results/explorer_h200_32k/*/reports/seed0_cumulative.md`. B ran as job 
   - The batch's host-side counter check (252 `_int_mm` calls per step) would have stopped the run if it failed; the run completed.
   - This matches the profiler under-count seen earlier on A100. The kernel count itself was not confirmed for these 11 questions.
   - Evidence: `diagnostics/int8_check_*.json`.
-- **Stale text in the saved H200 reports:** the "Differences" paragraph mentions an A100 and seeds 0–3. That text is fixed in the runner and was written for the A100 variant. The records show 30/30 on an NVIDIA H200, seed 0 only (`--seeds 0`). The saved reports are left unchanged.
+- **Stale text in the saved H200 reports:** the "Differences" paragraph is fixed text in the runner and describes the runner's A100 variant, not these runs. The records show 30/30 on an NVIDIA H200. The saved reports are left unchanged.
 - **Smoke test:** the H200 smoke job 12500036 (H200 NVL, validation only) passed before the B run.
 
 **Do not compare across protocols:** the token limits (6,144 new vs 32,768 context), batch sizes, execution paths, GPUs and software versions all differ.

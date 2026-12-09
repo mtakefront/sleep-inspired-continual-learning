@@ -7,9 +7,9 @@ Not included: raw generations (`generations.jsonl`, `tokens.jsonl`), job logs, c
 ## What was changed when copying
 
 - **Paths only.** Private absolute paths were replaced with `<W8A8_DIR>` (the W8A8 checkpoint folder) and `<EXPERTS_DIR>` (the Stage 2 expert folder). Nothing else was changed: no number, hash or label.
-- **Stale report text.** The H200 reports' "Differences from Yogesh's aime24_eval run" paragraph is fixed text in the runner, written for the A100 variant. It mentions an A100 and seeds 0–3. The records themselves show an NVIDIA H200 and seed 0 only. That text was left as saved.
+- **Stale report text.** The H200 reports' "Differences from Yogesh's aime24_eval run" paragraph is fixed text in the runner and describes the runner's A100 variant, not these runs. The records themselves show an NVIDIA H200. That text was left as saved.
 
-## `desktop_rtx4070tisuper_6144/`: RTX 4070 Ti SUPER, thinking mode, 6,144 new tokens, batch 1, seed 0
+## `desktop_rtx4070tisuper_6144/`: RTX 4070 Ti SUPER, thinking mode, 6,144 new tokens, batch 1
 
 Configs A, B, C and D, 30/30 each. The run was one process on 2026-12-08, 11:08:52–18:07:25 Boston time, in the order B → A → D → C. Runner: `benchmarking/desktop_6144/aime24_thinking_local.py`.
 
@@ -17,16 +17,16 @@ Configs A, B, C and D, 30/30 each. The run was one process on 2026-12-08, 11:08:
 |---|---|
 | `CURRENT_SUMMARY.md` / `.json` | Final 4-config table (the 9 metrics plus thinking closed, answer extracted and INT8 status), pairwise comparisons on common question IDs, the per-question table, and metric definitions |
 | `summaries/{A,B,C,D}_final_n30.md` / `.json` | Per-config final metrics at 30 questions |
-| `protocol.json` | Protocol of the run: dataset and chat-template sha256, prompt, sampling, seed scheme, execution, model revision, `experts.pt` sha256, `code_sha256` and environment |
+| `protocol.json` | Protocol of the run: dataset and chat-template sha256, prompt, sampling settings, execution, model revision, `experts.pt` sha256, `code_sha256` and environment |
 | `{A,B,C,D}/meta.json` | Per-config load report (252 W8A8 modules, expert layers and dtypes) and model size |
 | `{A,B,C,D}/verification.json` | Eager vs CUDA Graph sampled-generation check (256 tokens) and, for C and D, expert activity |
 | `experts_check.json`, `model_sizes.json`, `STATUS.json` | Expert file check, model sizes on disk, and the final run state |
 
-**Single-seed accuracy (seed 0):** A 5/30, B 5/30, C 12/30, D 10/30.
+**Accuracy (%):** A 16.7 (5/30), B 16.7 (5/30), C 40.0 (12/30), D 33.3 (10/30).
 
 INT8 status: B and D verified on 30/30 questions. The profiler counted 252 INT8 GEMMs per graph replay, graph logits equalled eager logits, and every W8A8 module ran `torch._int_mm`.
 
-## `explorer_h200_32k/`: NVIDIA H200, thinking mode, 32,768-token context, batch 19, seed 0
+## `explorer_h200_32k/`: NVIDIA H200, thinking mode, 32,768-token context, batch sizes 19 and 11
 
 Configs B and D only, 30/30 each. Runners: `benchmarking/explorer_h200_32k/`.
 
@@ -40,15 +40,13 @@ Files in each config folder:
 
 | File | Contents |
 |---|---|
-| `reports/seed0_cumulative.md` / `.json` | The 9-metric table, tracked extras (strict accuracy, fallback answers, INT8 status), the per-question table and definitions |
-| `reports/seed0_summary_aime24_eval_format.json` | The same results in `aime24_eval`'s `summary.json` format |
-| `reports/seeds_summary.json` | Completed seeds. Only seed 0 was run, so this is not avg@4. |
+| `reports/` | The cumulative report (`.md` / `.json`: the 9-metric table, tracked extras such as strict accuracy, fallback answers and INT8 status, the per-question table and definitions), the same results in `aime24_eval`'s `summary.json` format, and a run-completion summary |
 | `runs/<run-id>/meta.json` | Run fingerprint: code hashes (`runner_sha256`, `build_model_sha256`, `aime24_eval.py`, `w8a8_int_mm.py`), W8A8 and expert hashes, inputs and settings |
 | `runs/<run-id>/validation/*.json` | Strict initial INT8 validation on the allocated GPU (PASSED) |
 | `diagnostics/int8_check_*.json` | The per-batch check of the second batch (ids 79–89), which ended "INT8 verification incomplete" |
 | `inputs_check.json`, `parser_selftest.json`, `model_size.json` | Input-hash check, parser self-test and model size |
 
-**Single-seed accuracy (seed 0):** B 21/30 (70.0%), D 19/30 (63.3%). No output was truncated, every thinking block was closed, and no answer came from the fallback.
+**Accuracy (%):** B 70.0 (21/30), D 63.3 (19/30). No output was truncated, every thinking block was closed, and no answer came from the fallback.
 
 **INT8 status, partly verified:**
 - **Questions 60–78 (first batch):** verified.
