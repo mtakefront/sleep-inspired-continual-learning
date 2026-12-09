@@ -449,8 +449,12 @@ $env:PYTHONPATH = "$PWD\training;$PWD\benchmarking\evaluation;$PWD\benchmarking\
 $env:HF_HUB_OFFLINE = "1"; $env:HF_DATASETS_OFFLINE = "1"
 # smoke test: config B, first question, 64 new tokens, untimed
 python benchmarking/desktop_6144/aime24_thinking_local.py --smoke --configs B --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/smoke/thinking_local_B
-# full run: B, A, D, C, 30 questions each (the reported run took about 7 h)
-python benchmarking/desktop_6144/aime24_thinking_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/aime24_thinking_local_6144_<timestamp>
+```
+
+Full run, in the same PowerShell window (it uses the settings above): B, A, D, C, 30 questions each. The reported run took about 7 h.
+
+```powershell
+python benchmarking/desktop_6144/aime24_thinking_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/aime24_thinking_local_6144
 ```
 
 - **Resume:** run the same command with the same `--out`; saved questions are skipped. Each question is appended to `<out>/<config>/generations.jsonl` as soon as it finishes.
