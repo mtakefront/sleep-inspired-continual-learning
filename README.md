@@ -1,520 +1,416 @@
-# CS5130: Benchmarking Qwen3, adding Sleep, and running it in INT8
+<div align="center">
 
-This project has three parts:
+# Sleep-Inspired Continual Learning & Efficient LLM Inference
 
-1. **Baseline benchmarks** (`notebooks/`): the first experiments. They compare Qwen3-0.6B, Qwen3-1.7B and Qwen3-4B on AIME 2024, GSM8K, GSM-Plus and SQuAD.
-2. **Qwen3-4B on AIME, with and without Sleep** (`training/`, `benchmarking/evaluation/`): a benchmark of [Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B) on AIME 2024 and AIME 2025 with the model card's settings, and our implementation of Stage 1 (memory consolidation) and Stage 2 (dreaming) of *Language Models Need Sleep* (Behrouz et al., arXiv 2606.03979).
-3. **W8A8 INT8 quantization and inference benchmarking** (`quantization/`, `benchmarking/desktop_6144/`, `benchmarking/explorer_h200_32k/`): a W8A8 checkpoint of the Qwen3-4B backbone, a runtime that executes its linear layers as real INT8 matrix multiplications (`torch._int_mm`), and AIME 2024 benchmarks of four configurations:
+**Memory consolidation, synthetic dreaming, and hardware-aware benchmarking of Qwen3-4B**
 
-| Config | Backbone | Sleep experts |
-|---|---|---|
-| **A** BF16 Base | BF16 | none |
-| **B** W8A8 Base | W8A8 INT8 | none |
-| **C** BF16 Sleep | BF16 | Stage 2 experts, FP32 compute |
-| **D** W8A8 Sleep | W8A8 INT8 | Stage 2 experts, FP32 compute |
+[![Model](https://img.shields.io/badge/Model-Qwen3--4B-6158D5)](https://huggingface.co/Qwen/Qwen3-4B)
+[![PyTorch](https://img.shields.io/badge/PyTorch-Training%20%26%20Inference-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Precision](https://img.shields.io/badge/Precision-BF16%20%7C%20W8A8-2563EB)](#w8a8-quantization-and-inference)
+[![Benchmark](https://img.shields.io/badge/Benchmark-AIME24-0D9488)](#experimental-results)
+[![Paper](https://img.shields.io/badge/Research-Language%20Models%20Need%20Sleep-B31B1B)](https://arxiv.org/abs/2606.03979v2)
 
-The local and cluster benchmarks use separate protocols.
+**Mehmet Önal · Yogesh Satish Jethani**  
+Northeastern University · CS 5130 — Applied Programming and Data Processing for AI
 
-- **Local:** 6,144 new tokens, batch size 1, CUDA Graph decode, configs A/B/C/D.
-- **Cluster:** 32,768 total context tokens, batch sizes 19 and 11, batched eager `model.generate`, configs B and D.
+[Overview](#overview) · [Architecture](#system-architecture) · [Results](#experimental-results) · [Repository](#repository-structure) · [Reproduction](#getting-started)
 
-## Repository layout
+</div>
 
+---
+
+## Overview
+
+How can a language model improve its mathematical reasoning while reducing the amount of computation spent generating an answer? And can those improvements survive INT8 quantization?
+
+This project adapts the framework introduced in [*Language Models Need Sleep*](https://arxiv.org/abs/2606.03979v2) to Qwen3-4B. Rather than updating the entire model, we expand its frozen backbone with trainable low-rank expert modules, consolidate mathematical knowledge through teacher–student learning, and refine the resulting model using self-generated practice problems.
+
+We then evaluate reasoning quality and inference efficiency in two complementary environments: a local, fixed-output-budget benchmark and a longer-context, batched benchmark on Northeastern's Explorer HPC cluster. A custom W8A8 runtime allows us to investigate the effects of integer arithmetic independently of the Sleep experts.
+
+### Key findings — local AIME24
+
+| BF16 reasoning accuracy | W8A8 reasoning accuracy | Mean output length (BF16) | Peak VRAM (Stage 2) |
+| :---: | :---: | :---: | :---: |
+| **16.7% → 40.0%** | **16.7% → 33.3%** | **−11.5%** | **−37.8%** with W8A8 |
+
+*30 questions, one sampled response per question, 6,144 generated tokens maximum. The memory comparison is between BF16 and W8A8 Stage 2. These are observed results under this specific protocol, not general performance guarantees.*
+
+## Research contributions
+
+- **Parameter-efficient expansion:** approximately 59 million trainable parameters added to a frozen 4B backbone through routed residual experts.
+- **Two-stage learning:** consolidation through privileged-information distillation and imitation, followed by a synthetic mathematical dreaming loop.
+- **True integer inference:** GPTQ-based W8A8 compression with a custom `torch._int_mm` runtime covering 252 decoder projections.
+- **End-to-end benchmarking:** answer correctness, truncation, output length, latency, throughput, and memory, with distinct local and cluster execution protocols.
+- **Validation and reproducibility:** checkpoint fingerprints, numerical checks, profiler diagnostics, resumable evaluations, and recorded environment dependencies.
+
+## System architecture
+
+```mermaid
+flowchart TD
+    A[Qwen3-4B frozen backbone] --> B[Stage 1: expand with low-rank experts]
+    DS[DeepScaleR problems and solutions] --> C[Teacher: reference solution available]
+    A --> C
+    B --> D[Student: problem only]
+    C --> E[GKD and Learning to Imitate]
+    D --> E
+    E --> F[Stage 1 expert checkpoint]
+    F --> G[Stage 2: synthetic dreaming]
+    DS -->|Reuse Stage 1 seeds| G
+    G --> H[Dream selection and isolated LoRA tests]
+    H --> I[Rewarded dreams and ReST-EM]
+    I --> J[Stage 2 expert checkpoint]
+    A --> K[GPTQ W8A8 compression]
+    A --> L[BF16 backbone]
+    K --> M[W8A8 backbone]
+    J --> N[Attach FP32 experts]
+    L --> N
+    M --> N
+    L --> O[AIME evaluation and inference benchmarking]
+    M --> O
+    N --> O
+    O --> P[Local: fixed output budget]
+    O --> Q[Explorer: longer context]
 ```
-README.md
-requirements.txt                  packages for training, evaluation and notebooks
-training/                         Sleep Stage 1, Stage 2 and the shared expert module
-  sleep_experts.py                low-rank experts + router added to the MLPs; load_experts(); probe LoRA for Stage 2
-  sleep_stage1.py                 Stage 1: memory consolidation
-  sleep_stage2.py                 Stage 2: dreaming
-quantization/
-  compression/                    makes the W8A8 checkpoint (LLM Compressor, GPTQ)
-    quantize_w8a8.py
-    recipe.yaml                   recipe written by the run that made the reported checkpoint
-    quantization_info.json        calibration record of that run (rows, tokens, versions, GPU)
-  runtime/                        loads the checkpoint and runs it in INT8
-    w8a8_int_mm.py                W8A8Linear: per-token INT8 activations x INT8 weights via torch._int_mm
-    w8a8_int_mm_smoke_local.py    build_model() (W8A8 loader), profiler helpers, and an end-to-end smoke test
-benchmarking/
-  evaluation/                     existing AIME 2024 / 2025 evaluation (aime24_eval.py, aime25_eval.py)
-  common/                         modules shared by both INT8 benchmarks (configs, data, CUDA Graph helpers, reports)
-  desktop_6144/                   Local thinking benchmark (aime24_thinking_local.py)
-  explorer_h200_32k/              cluster runners: B (aime24_b_int8_thinking.py), D (aime24_d_int8_fp32experts_thinking.py)
-slurm/                            Slurm jobs: training, evaluation, cluster benchmarks, Explorer env build
-envs/                             pinned environments used for the reported runs
-notebooks/                        baseline notebooks
-results/                          benchmark output and metadata
+
+### Parameter expansion
+
+The original Qwen3 feed-forward block remains intact. A trainable residual branch is attached to each decoder MLP. A token-dependent router assigns normalized weights to low-rank experts, and the combined expert output is added to the frozen MLP output.
+
+```mermaid
+flowchart LR
+    X[Hidden state] --> M[Frozen Qwen3 MLP]
+    X --> R[Router: top-2 gates]
+    X --> E[5 low-rank experts: A, SiLU, B]
+    R --> W[Weighted expert sum]
+    E --> W
+    M --> S[Residual addition]
+    W -->|Scale = alpha / rank| S
+    S --> Y[Expanded MLP output]
 ```
 
-Keep model weights, `experts.pt`, checkpoints, Hugging Face caches, raw generations, and job logs out of Git. New run outputs go to `results/<run>/`, `runs/<run>/`, and `logs/`.
+| Component | Configuration |
+| --- | --- |
+| Backbone | Qwen3-4B, frozen during Sleep training |
+| Decoder layers with experts | 36 |
+| Experts per layer | 5 |
+| Expert rank | 64 |
+| Standard routing | Top-2 per token |
+| Scaling | Alpha = 128; alpha / rank = 2 |
+| Expert activation | SiLU |
+| Expert arithmetic | FP32, output converted to backbone activation dtype |
+| Additional trainable parameters | Approximately 59M |
 
-## Setup
+The expert output starts at zero, preserving the base model's initial behavior. The router selects the top-2 contributions; the current implementation calculates expert intermediates using dense tensor operations rather than a sparse expert-dispatch kernel. Consequently, top-2 routing is not a guarantee of proportional compute savings.
 
-### Python path (needed by every command)
+Implementation: [`training/sleep_experts.py`](training/sleep_experts.py).
 
-The scripts import each other across folders by module name, for example `from aime24_eval import build_prompt` or `import aime24_bench`. The [Provenance](#provenance) section documents the original code and the changes made for this repository layout. Run every command **from the repository root** with these folders on `PYTHONPATH`:
+## Training methodology
+
+### Stage 1 — Memory consolidation
+
+A teacher and student share the same frozen model weights. The teacher operates with the experts disabled and receives a worked reference solution as privileged context. The student has the experts enabled and receives only the mathematical problem.
+
+| Objective | Mechanism |
+| --- | --- |
+| Generalized Knowledge Distillation (GKD) | Align next-token distributions using Jensen–Shannon divergence by default, with a mixture of student-generated and teacher-generated responses. |
+| Learning to Imitate (LTI) | Continue a sampled teacher prefix and optimize a reward combining semantic agreement and token-level similarity. |
+| Combined objective | 0.5 × GKD loss + 0.5 × imitation loss (default). |
+
+The default training setup targets 3,200 examples across 100 steps of 32 problems, with AdamW and a learning rate of 1e-4. Teacher outputs that explicitly refer to the privileged solution are filtered and replaced before training. Checkpoints enable interrupted runs to resume.
+
+Implementation: [`training/sleep_stage1.py`](training/sleep_stage1.py).
+
+### Stage 2 — Dreaming and self-improvement
+
+Stage 2 starts from the consolidated experts and uses Stage 1 problems as seeds to generate new practice material. It does not introduce a new pool of DeepScaleR training problems.
+
+```mermaid
+flowchart LR
+    A[Select a partially solved seed problem] --> B[Generate synthetic problems and solutions]
+    B --> C[Filter invalid or copied dreams]
+    C --> D[Select by gradient importance and diversity]
+    D --> E[Temporary LoRA adaptation]
+    E --> F{More correct answers?}
+    F -->|Yes| G[Reward = 1]
+    F -->|No| H[Reward = 0]
+    G --> I[ReST-EM expert update]
+    H --> J[Discard for update]
+    I --> K[Updated dream generator and reasoner]
+    K --> A
+```
+
+The default implementation generates six candidate dreams per task, retains up to two high-importance dreams and one random candidate, and measures improvement over eight attempts before and after temporary LoRA adaptation. Each probe is reset before evaluating the next dream. Rewarded synthetic examples train the experts both to generate useful dreams and to solve the resulting practice problems.
+
+This mathematical dreaming loop is our adaptation of the paper's offline self-improvement method. Default settings are two rounds of 32 tasks; these are code defaults, not a verified training-log record of the final checkpoint.
+
+Implementation: [`training/sleep_stage2.py`](training/sleep_stage2.py).
+
+## W8A8 quantization and inference
+
+The quantized checkpoint compresses the **backbone**, not the Sleep experts. The same expert checkpoint can therefore be attached to both BF16 and W8A8 variants.
+
+| Component | Precision / method |
+| --- | --- |
+| Weight quantization | Symmetric INT8, static per-output-channel scales |
+| Activation quantization | Symmetric INT8, dynamic per-token scales |
+| Matrix multiplication | INT8 × INT8 → INT32 accumulation via `torch._int_mm` |
+| Quantized projections | 252: attention and MLP projections across 36 layers |
+| Calibration | GPTQ with 128 DeepScaleR examples |
+| Embeddings and language modeling head | BF16 |
+| Sleep experts | FP32 |
+
+The runtime converts activations to INT8, performs integer matrix multiplication, and rescales the accumulator to the original activation dtype. Small input matrices are padded to satisfy the integer kernel's minimum row requirement. SmoothQuant is intentionally omitted to avoid altering the normalized inputs consumed by the existing expert branch.
+
+The benchmark performs numerical parity checks, verifies expert activation, and inspects integer kernel counts and runtime counters. A profiler-only count discrepancy can be recorded as incomplete verification; failed numerical or required runtime checks stop the run. Quantization does not imply a faster decode step, especially when per-token conversion and padding add overhead.
+
+- [Checkpoint compression](quantization/compression/quantize_w8a8.py)
+- [Quantization recipe](quantization/compression/recipe.yaml)
+- [Calibration metadata](quantization/compression/quantization_info.json)
+- [Custom W8A8 linear layer](quantization/runtime/w8a8_int_mm.py)
+- [Runtime smoke test](quantization/runtime/w8a8_int_mm_smoke_local.py)
+
+## Datasets and evaluation
+
+| Dataset | Purpose |
+| --- | --- |
+| [DeepScaleR](https://huggingface.co/datasets/agentica-org/DeepScaleR-Preview-Dataset) | Stage 1 supervised context, Stage 2 seed tasks, and quantization calibration |
+| [AIME 2024](https://huggingface.co/datasets/HuggingFaceH4/aime_2024) | Primary reasoning and inference benchmark: 30 competition problems |
+| GSM8K, GSM-Plus, SQuAD 1.1 | Initial baseline studies across Qwen3-0.6B, 1.7B and 4B |
+
+The baseline notebooks use non-thinking greedy decoding and separate shorter token limits. They are exploratory experiments and are not directly comparable with the final thinking-mode AIME benchmarks. Stage 1 filters overlaps with AIME24; the quantization calibration code filters both AIME24 and AIME25. AIME25 training-data decontamination is not established.
+
+### Benchmark configurations
+
+| ID | Backbone | Sleep checkpoint |
+| :---: | --- | --- |
+| A | BF16 | None (Base) |
+| B | W8A8 | None (Base) |
+| C | BF16 | Stage 2, FP32 experts |
+| D | W8A8 | Stage 2, FP32 experts |
+
+The general BF16 evaluator also supports Stage 1 checkpoints, enabling the intermediate consolidation comparison on Explorer.
+
+### Execution protocols
+
+| Setting | Local | Explorer HPC |
+| --- | --- | --- |
+| Primary dataset | AIME24 | AIME24 |
+| Number of problems | 30 | 30 |
+| Token budget | 6,144 new tokens | 32,768 total context tokens |
+| Sampling | Thinking, T=0.6, top-p=0.95, top-k=20 | Same nominal sampling settings |
+| Execution | Batch 1; eager prefill, CUDA Graph decode, static KV cache | Batched eager generation, dynamic KV cache |
+| Reported repetitions | 1 per problem | Presentation reports avg@4; committed INT8 jobs use one seed |
+
+Accuracy measures exact normalized integer answer correctness, using the final boxed answer. Missing answers are incorrect. Truncation tracks responses that reach the generation limit without completing normally. TTFT is time to first token, TPOT is average time per subsequent output token, and E2E latency is end-to-end generation time. Timing excludes model loading, warm-up and validation. The two environments must be interpreted separately because they differ in token budget, batching, sampling implementation and timing scope.
+
+## Experimental results
+
+### 1. Local benchmark — fixed generation budget
+
+*Source: final project presentation, results slide 12. AIME24, 30 problems, one attempt per problem, 6,144 new tokens.*
+
+| Metric | BF16 Base | BF16 Stage 2 | W8A8 Base | W8A8 Stage 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Accuracy ↑ | 16.7% (5/30) | **40.0% (12/30)** | 16.7% (5/30) | **33.3% (10/30)** |
+| Truncation ↓ | 90.0% | **60.0%** | 90.0% | **63.3%** |
+| Mean output tokens ↓ | 6,076 | **5,378** | 6,040 | **5,378** |
+| Mean E2E latency (s) ↓ | 207.8 | **192.2** | 218.6 | **202.9** |
+| Peak VRAM (GB) ↓ | 9.448 | 9.697 | **5.782** | 6.030 |
+| TTFT (ms) ↓ | 61.6 | 77.3 | 145.8 | 151.8 |
+| TPOT (ms) ↓ | 34.19 | 35.72 | 36.17 | 37.71 |
+
+**Accuracy — BF16**
+
+```text
+Base     16.7%  ████████
+Stage 2  40.0%  ████████████████████
+```
+
+**Accuracy — W8A8**
+
+```text
+Base     16.7%  ████████
+Stage 2  33.3%  █████████████████
+```
+
+Stage 2 improved correctness by 23.3 percentage points for BF16 and 16.7 points for W8A8 (calculated from exact answer counts). It also reduced average output length by 11.5% and 11.0%, respectively. Both variants completed the benchmark with lower mean end-to-end latency despite higher TTFT and TPOT.
+
+W8A8 reduced peak memory by 38.8% for the base checkpoint and 37.8% for Stage 2 compared with the corresponding BF16 configurations. The observed decode latency did not improve with quantization; the main quantization benefit in this setting was lower memory usage.
+
+### 2. Explorer HPC — longer-context benchmark
+
+*Source: final project presentation, results slide 13. Five configurations are shown in the supplied table. Figures below are reproduced as team-reported values, pending reconciliation against complete per-seed logs.*
+
+| Metric | BF16 Base | BF16 Stage 1 | BF16 Stage 2 | W8A8 Base | W8A8 Stage 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Accuracy (reported avg@4, %) ↑ | 72.5 | 75.0 | 73.0 | 72 | 74 |
+| Truncation (%) ↓ | 5.8 (7/120) | 2.5 (3/120) | 3.33 (4/120) | 6.67 (8/120) | 5 (6/120) |
+| Mean output tokens ↓ | 14,371 | 11,189 | 9,971 | 14,790 | 10,857 |
+| Time per 30 problems (min) ↓ | 121.7 | 109.0 | 105.0 | 138.3 | 131.9 |
+| Throughput (tok/s, one seed) ↑ | 59.1 | 51.3 | 52.7 | 50.6 | 51.8 |
+| Model size (GB) ↓ | 8.04 | 8.28 | 8.28 | 4.41 | 4.65 |
+
+The presentation reports substantially shorter outputs after Stage 2 in both precision settings (30.6% for BF16 and 26.6% for W8A8). It does not report a monotonic accuracy improvement from Stage 1 to Stage 2 in BF16. Model size is distinct from peak runtime VRAM.
+
+> [!IMPORTANT]
+> The presentation labels the accuracy and truncation results as four-attempt aggregates. The committed Explorer W8A8 Slurm jobs explicitly run seed 0 only, although their Python runners support four seeds. Complete logs for the other seeds were not available for this README review. Treat the table as presentation-reported, rather than independently verified avg@4 results. No missing sixth configuration is inferred.
+
+### What the experiments support
+
+- Sleep adaptation can improve reasoning within a constrained generation budget in the measured local setting.
+- Shorter outputs can reduce total generation latency even when individual decode steps become slower.
+- INT8 backbone compression can preserve a portion of the observed Sleep improvement while reducing memory use.
+- The longer-context results suggest a quality–efficiency trade-off across training stages; they require repetition-level verification before stronger claims are made.
+
+## Repository structure
+
+```text
+sleep-inspired-continual-learning/
+├── training/
+│   ├── sleep_experts.py                # Residual experts and LoRA probes
+│   ├── sleep_stage1.py                 # Consolidation and knowledge seeding
+│   └── sleep_stage2.py                 # Synthetic dreaming and updates
+├── quantization/
+│   ├── compression/                   # GPTQ recipe and calibration
+│   └── runtime/                       # W8A8 integer inference
+├── benchmarking/
+│   ├── evaluation/                    # AIME24 and AIME25 evaluators
+│   ├── common/                        # Shared benchmark utilities
+│   ├── desktop_6144/                  # Fixed-budget local runner
+│   └── explorer_h200_32k/             # Longer-context cluster runners
+├── notebooks/                        # Initial model-scale benchmarks
+├── envs/                             # Environment dependency files
+├── slurm/                            # Training and benchmarking jobs
+├── results/                          # Benchmark output and metadata
+├── requirements.txt
+└── README.md
+```
+
+## Getting started
+
+### 1. Clone and configure the environment
 
 ```bash
-# bash (Explorer, Linux)
+git clone https://github.com/mtakefront/sleep-inspired-continual-learning.git
+cd sleep-inspired-continual-learning
+conda create -n qwen3-sleep python=3.12 -y
+conda activate qwen3-sleep
+```
+
+Install a CUDA-enabled PyTorch build suitable for your system, then install the general dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+For the reported local W8A8 environment, use the dedicated Windows dependency file in a separate Python 3.12 environment:
+
+```powershell
+pip install -r envs/desktop-win-cu128-requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
+```
+
+For Explorer, the cluster environment is defined in [`envs/explorer-pydl-requirements-lock.txt`](envs/explorer-pydl-requirements-lock.txt). The supplied Slurm jobs expect `~/envs/pydl`; configure this path or create it with the environment job below. Run GPU workloads in allocated jobs, not on the login node.
+
+All commands are intended to be run from the repository root. Direct Python commands require the shared modules on `PYTHONPATH`:
+
+```bash
 export PYTHONPATH="$PWD/training:$PWD/benchmarking/evaluation:$PWD/benchmarking/common:$PWD/quantization/runtime${PYTHONPATH:+:$PYTHONPATH}"
 ```
+
+Windows PowerShell:
+
 ```powershell
-# PowerShell (Windows desktop)
 $env:PYTHONPATH = "$PWD\training;$PWD\benchmarking\evaluation;$PWD\benchmarking\common;$PWD\quantization\runtime"
 ```
 
-The Slurm scripts in `slurm/` set this themselves. Submit them from the repository root (`sbatch slurm/<script>.sbatch`); they stop with a message if submitted from elsewhere.
+### 2. Train the Sleep experts
 
-### Environments
+On Explorer, after configuring the Slurm environment:
 
-| Used for | Environment | Versions recorded by the runs |
-|---|---|---|
-| Sleep training, AIME evaluation, notebooks | `requirements.txt` (see [Requirements and installation](#requirements-and-installation)) | not recorded for the training runs |
-| cluster benchmarks (Explorer) | `~/envs/pydl`, built by `slurm/create_dl_env_v2.sbatch` from `envs/explorer-pydl-requirements-lock.txt` | Python 3.12, torch 2.8.0+cu128, transformers 5.24.0, datasets 5.2.0; driver 570.86.15 |
-| W8A8 compression and desktop benchmark (Windows) | `envs/desktop-win-cu128-requirements.txt` (conda env, Python 3.12) | torch 2.11.0+cu128, transformers 5.21.0, datasets 5.2.0, llmcompressor 0.15.0, compressed-tensors 0.20.1 |
-
-The two transformers versions run SDPA decode differently. Compare configurations only within one machine and protocol.
-
-### Checkpoints and data (supplied separately, not in Git)
-
-| What | Put it at | Files and sha256 | Made by |
-|---|---|---|---|
-| Qwen3-4B BF16 | Hugging Face cache (`HF_HOME`) | `Qwen/Qwen3-4B` revision `1cfa9a7208912126459214e8b04321603b3df60c` | downloaded |
-| AIME 2024 | Hugging Face cache | `HuggingFaceH4/aime_2024`, train split, 30 problems | downloaded |
-| W8A8 checkpoint (B, D) | `checkpoints/qwen3_4b_w8a8/` | `model.safetensors` `36a6450b34fe5e9bc5462483a6e1860987e7469375bb23d626b1a6d830393d34` (4.41 GB), `config.json` `995777da…`, tokenizer files, `generation_config.json`, `chat_template.jinja`, `recipe.yaml`, `quantization_info.json` | `quantization/compression/quantize_w8a8.py` |
-| Stage 2 Sleep experts (C, D) | `checkpoints/latest_experts/` | `experts.pt` `e553912057a8808e6af0b046c665eca8c9212ab297c12d7213191bf832538ba2` (0.24 GB, 108 FP32 tensors), `expert_config.json` `43ba60977b034a28f55901537b395f249e87768bc4ab5840f4f683114d59924b` (5 experts, rank 64, top-2, alpha 128, layers 0–35) | Sleep Stage 2 (`runs/<run-name>/experts/`), provided by Yogesh |
-
-**The same expert files were used by every Sleep configuration:** desktop C, desktop D and cluster D. All three runs logged the same `experts.pt` sha256. The same W8A8 `model.safetensors` was used by desktop B/D and cluster B/D.
-
-Check the files before running:
 ```bash
-sha256sum checkpoints/qwen3_4b_w8a8/model.safetensors checkpoints/latest_experts/experts.pt checkpoints/latest_experts/expert_config.json
-```
-```powershell
-Get-FileHash checkpoints\qwen3_4b_w8a8\model.safetensors, checkpoints\latest_experts\experts.pt, checkpoints\latest_experts\expert_config.json
+mkdir -p logs
+sbatch slurm/create_dl_env_v2.sbatch  # if the pinned cluster environment is not ready
+# Submit training after environment creation completes.
+sbatch slurm/run_sleep_stage1.sbatch
+# Submit Stage 2 after Stage 1 finishes and its experts are available.
+sbatch slurm/run_sleep_stage2.sbatch
 ```
 
-To move them to Explorer, use the transfer node, e.g. `scp -r -o HostName=xfer.discovery.neu.edu checkpoints/qwen3_4b_w8a8 <user>@login.explorer.northeastern.edu:<repo>/checkpoints/`.
+The default Stage 1 and Stage 2 expert directories are `runs/sleep_stage1_v2/experts/` and `runs/sleep_stage2/experts/`. For inference, place the desired Stage 2 `experts.pt` and `expert_config.json` under `checkpoints/latest_experts/`.
 
-The INT8 benchmarks run offline (`HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`), so cache the model revision and the dataset once with internet access. These commands only download; on Explorer, run them with `HF_HOME=/scratch/$USER/hf_cache`:
+### 3. Evaluate BF16 models
+
+```bash
+# Baseline smoke test
+sbatch --time=00:30:00 slurm/run_aime24.sbatch --limit 2 --max-new-tokens 2048 --run-name smoke
+# Full baseline and trained expert evaluations
+sbatch slurm/run_aime24.sbatch --num-samples 4
+sbatch slurm/run_aime24.sbatch --num-samples 4 --experts runs/sleep_stage1_v2/experts
+sbatch slurm/run_aime24.sbatch --num-samples 4 --experts runs/sleep_stage2/experts
+# Additional evaluator (see decontamination caveat above)
+sbatch slurm/run_aime25.sbatch
+```
+
+### 4. Build the W8A8 checkpoint
+
+With the dedicated compression environment active:
+
+```bash
+python quantization/compression/quantize_w8a8.py --revision 1cfa9a7208912126459214e8b04321603b3df60c --out checkpoints/qwen3_4b_w8a8
+```
+
+The benchmark uses a specific W8A8 checkpoint and expert checkpoint. Regenerating them may not produce identical files or results. Cache Qwen3-4B at the pinned revision and AIME24 before running the offline benchmarking scripts:
+
 ```bash
 python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-4B', revision='1cfa9a7208912126459214e8b04321603b3df60c')"
 python -c "from datasets import load_dataset; load_dataset('HuggingFaceH4/aime_2024', split='train')"
 ```
 
-## Requirements and installation
+### 5. Run the fixed-budget local benchmark
 
-The main benchmark environment requires CUDA and bfloat16 support.
-
-The Python packages for training, evaluation and the notebooks are listed in `requirements.txt`:
-
-| Used by | Packages |
-|---|---|
-| Scripts | `torch`, `transformers`, `datasets` |
-| Notebooks | the same, plus `accelerate` (for `device_map="auto"`), `pandas`, `matplotlib`, `ipykernel` |
-
-Only `transformers` has a minimum version: Qwen3 needs 4.51.0 or newer, and older versions fail with `KeyError: 'qwen3'` ([Qwen3-4B model card](https://huggingface.co/Qwen/Qwen3-4B)).
-
-### On Explorer (scripts)
-
-The Slurm jobs load `anaconda3/2024.06` and `cuda/12.8.0` and activate the conda env `~/envs/pydl`. Clone the repository (step 1 of [Running on Explorer](#running-on-explorer)), then create the env in one of two ways:
-
-- **Simple (training and evaluation):** run this on the login node from inside the repository folder:
-  ```bash
-  module load anaconda3/2024.06
-  eval "$(conda shell.bash hook)"
-  conda create -y -p ~/envs/pydl python=3.12
-  conda activate ~/envs/pydl
-  pip install -r requirements.txt
-  ```
-- **Pinned (the env the cluster INT8 benchmarks ran in):** run `mkdir -p logs && sbatch slurm/create_dl_env_v2.sbatch` from the repository root. It installs every package at the version in `envs/explorer-pydl-requirements-lock.txt`, a `pip freeze` of that env. The cluster runners' preflight requires `torch==2.8.0+cu128`.
-
-On Linux, `pip` installs PyTorch with CUDA included, so no extra step is needed. If you use an env somewhere else, change the `conda activate` line in the `.sbatch` files.
-
-### Locally (notebooks)
-
-On Windows, `pip install torch` gives a CPU-only build, so install the CUDA build first. Get the right command for your system from [pytorch.org](https://pytorch.org/get-started/locally/). For CUDA 12.8 it is:
-
-```powershell
-conda create -y -n qwen3-bench python=3.12
-conda activate qwen3-bench
-pip install torch --index-url https://download.pytorch.org/whl/cu128
-pip install -r requirements.txt
-```
-
-`pip install -r requirements.txt` keeps the CUDA build that's already installed. Then open a notebook in VS Code and pick this env as the kernel. To use Jupyter in the browser instead, also run `pip install jupyterlab`.
-
-### Locally (W8A8 compression and the desktop benchmark)
-
-```powershell
-conda create -y -n cs5130-llmc python=3.12
-conda activate cs5130-llmc
-pip install -r envs/desktop-win-cu128-requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
-```
-
-### Versions used
-
-`gsm8k_comparison.ipynb` was run with Python 3.12.15, PyTorch 2.10.0 (CUDA 12.8 build), transformers 5.22.2, datasets 5.1.0 and accelerate 1.15.0. The versions in `~/envs/pydl` on Explorer when the training scripts ran weren't recorded. The INT8 benchmark versions are in the [Environments](#environments) table.
-
-## Baseline notebooks
-
-These were the first experiments. Each notebook in `notebooks/` compares Qwen3-0.6B, Qwen3-1.7B and Qwen3-4B on one dataset, loading one model at a time. The saved outputs are kept in the notebooks, so the results can be read without running them.
-
-| Notebook | Dataset | Questions | Max new tokens | Scores |
-|---|---|---|---|---|
-| `aime24_benchmark.ipynb` | [AIME 2024](https://huggingface.co/datasets/HuggingFaceH4/aime_2024) | all 30 | 2,048 | accuracy, parsing failures |
-| `gsm8k_comparison.ipynb` | [GSM8K](https://huggingface.co/datasets/openai/gsm8k) test | first 100 (change `num_questions`, up to 1,319) | 512 | accuracy, missing answers, truncations |
-| `gsmplus_benchmark.ipynb` | [GSM-Plus](https://huggingface.co/datasets/qintongli/GSM-Plus) test | 100 random problems (seed 42), one random variation each | 512 | accuracy, parsing failures |
-| `squad_benchmark.ipynb` | [SQuAD 1.1](https://huggingface.co/datasets/rajpurkar/squad) validation | 100 random (seed 42) | 128 | Exact Match, F1 |
-
-All four use greedy decoding, thinking off, batch size 1 and bfloat16. Besides the scores, each one measures generation latency, throughput (generated tokens per second) and peak GPU memory, and plots the three models side by side.
-
-To run one, open it in Jupyter or VS Code with a GPU kernel and run the cells in order.
-
-**These numbers can't be compared with the AIME scripts below.** The notebooks use greedy decoding, thinking off and at most 2,048 new tokens. The scripts follow the Qwen3-4B model card: sampled decoding, thinking on, and up to 32,768 tokens in total.
-
-## AIME 2024 benchmark
-
-`benchmarking/evaluation/aime24_eval.py` benchmarks Qwen3-4B on the 30 problems of [AIME 2024](https://huggingface.co/datasets/HuggingFaceH4/aime_2024). Each answer counts as correct only if the integer in the model's final `\boxed{}` matches the official answer exactly.
-
-| File | What it does |
-|---|---|
-| `benchmarking/evaluation/aime24_eval.py` | Loads the model, generates answers, scores them, saves the results |
-| `slurm/run_aime24.sbatch` | Slurm job in the `gpu` partition using `~/envs/pydl` |
-
-### Settings (from the model card)
-
-| | Thinking mode (default) | Non-thinking (`--no-thinking`) |
-|---|---|---|
-| temperature / top_p / top_k / min_p | 0.6 / 0.95 / 20 / 0 | 0.7 / 0.8 / 20 / 0 |
-| Prompt | the problem, then: "Please reason step by step, and put your final answer within \boxed{}." | same |
-| Max length | 32,768 tokens in total (prompt + answer) | same |
-
-The model card says not to use greedy decoding, so runs are sampled. A different `--seed` gives slightly different scores.
-
-### Running on Explorer
-
-1. From the Explorer login node, clone the repository into your home directory. You can also upload the folder with OnDemand **Files → Upload** or `scp`.
-   ```bash
-   cd ~ && git clone https://github.com/mtakefront/sleep-inspired-continual-learning.git
-   ```
-2. Go into the folder and create the log folder. Slurm writes the job logs there, and jobs fail without it. All `sbatch` commands below are run from this folder.
-   ```bash
-   cd ~/sleep-inspired-continual-learning && mkdir -p logs
-   ```
-   If `~/envs/pydl` doesn't exist yet, create it now (see [On Explorer (scripts)](#on-explorer-scripts)).
-3. Run a quick test first: 2 problems with short answers, about 10 minutes:
-   ```bash
-   sbatch --time=00:30:00 slurm/run_aime24.sbatch --limit 2 --max-new-tokens 2048 --run-name smoke
-   ```
-4. Run the full benchmark:
-   ```bash
-   sbatch slurm/run_aime24.sbatch
-   ```
-5. Watch it:
-   ```bash
-   squeue -u $USER
-   ```
-   ```bash
-   tail -f logs/qwen3-aime24.*.out
-   ```
-
-**If the job hits the 8-hour limit:** submit the same command again. Finished problems are saved and skipped.
-
-### Useful options
-
-Add any of these after `slurm/run_aime24.sbatch`:
-
-| Option | Effect |
-|---|---|
-| `--num-samples 4` | 4 attempts per problem. Reports avg@4, maj@4 (majority vote) and pass@4 (any attempt correct). |
-| `--no-thinking` | Non-thinking mode |
-| `--limit N` | Only the first N problems |
-| `--max-new-tokens N` | Cap the answer length |
-| `--batch-size N` | Problems per batch. By default it's set from free GPU memory. |
-| `--run-name NAME` | Name of the results folder |
-| `--experts DIR` | Load trained Sleep experts (see the Sleep sections below). Results go to a separate folder from the baseline. |
-
-To run it without Slurm, set the [Python path](#python-path-needed-by-every-command) and run `python benchmarking/evaluation/aime24_eval.py` with the same options.
-
-### Output files
-
-Each run writes to `results/<run-name>/`:
-
-| File | Contents |
-|---|---|
-| `generations.jsonl` | For every attempt: the full output, the extracted answer, correct or not, token count, whether the answer was cut off |
-| `summary.json` | Overall accuracy and a breakdown per problem |
-
-The job log ends with a table: one row per problem, then the overall scores.
-
-## AIME 2025 benchmark
-
-| File | What it does |
-|---|---|
-| `benchmarking/evaluation/aime25_eval.py` | The same benchmark on AIME 2025. It imports `aime24_eval.py`, which is in the same folder. |
-| `slurm/run_aime25.sbatch` | Slurm job for AIME 2025, same settings as `slurm/run_aime24.sbatch` |
-
-[MathArena/aime_2025](https://huggingface.co/datasets/MathArena/aime_2025) has 30 problems: AIME 2025 I (problems 1–15) and AIME 2025 II (problems 16–30). The model, prompt, sampling settings, scoring and options are the same as for AIME 2024, including `--no-thinking`, `--num-samples`, `--experts` and resubmitting to resume.
-
-1. Quick test:
-   ```bash
-   sbatch --time=00:30:00 slurm/run_aime25.sbatch --limit 2 --max-new-tokens 2048 --run-name smoke
-   ```
-2. Full run, with thinking on or off:
-   ```bash
-   sbatch slurm/run_aime25.sbatch
-   ```
-   ```bash
-   sbatch slurm/run_aime25.sbatch --no-thinking
-   ```
-3. Sleep Stage 1 experts:
-   ```bash
-   sbatch slurm/run_aime25.sbatch --experts runs/sleep_stage1_v2/experts
-   ```
-
-**Differences from AIME 2024**
-- Results go to `results/aime25/<run-name>/`, so a run never resumes into an AIME 2024 folder with the same name.
-- Problems are labeled `I-1` … `I-15` and `II-1` … `II-15`.
-- `summary.json` and the log also show a separate score for each contest, e.g. `AIME 2025-I avg@1 %`.
-
-**Caution:** the Sleep training data (DeepScaleR) has been checked for overlap with AIME 2024 only, not with AIME 2025.
-
-## Sleep Stage 1: memory consolidation
-
-This implements Stage 1 of *Language Models Need Sleep* (Behrouz et al., arXiv 2606.03979) on Qwen3-4B.
-
-| File | What it does |
-|---|---|
-| `training/sleep_experts.py` | Adds 5 low-rank experts (rank 64) and a router to every MLP. The original weights stay frozen. |
-| `training/sleep_stage1.py` | Generates teacher data, then trains the experts with distillation plus Learning to Imitate |
-| `slurm/run_sleep_stage1.sbatch` | Slurm job in the `gpu` partition |
-
-**Steps** (from the repository root on Explorer, after `mkdir -p logs`)
-1. Quick test, about 15 minutes:
-   ```bash
-   sbatch --time=00:45:00 slurm/run_sleep_stage1.sbatch --steps 2 --batch-size 4 --gen-len 256 --run-name sleep_smoke2
-   ```
-2. Leak check: teacher data for 64 problems at full length, no training. The last line shows the leak rate.
-   ```bash
-   sbatch --time=01:00:00 slurm/run_sleep_stage1.sbatch --teacher-only --steps 1 --batch-size 64 --run-name leak_check
-   ```
-3. Full run: 100 steps × 32 problems, in `runs/sleep_stage1_v2/`. If it hits the time limit, submit the same command again.
-   ```bash
-   sbatch slurm/run_sleep_stage1.sbatch
-   ```
-4. Benchmark the trained experts. Results go to `results/Qwen3-4B_thinking_n1_sleep_stage1_v2/`, separate from the baseline.
-   ```bash
-   sbatch slurm/run_aime24.sbatch --experts runs/sleep_stage1_v2/experts
-   ```
-
-**Leaks.** The teacher sometimes writes "the reference solution says…" or "the answer is supposed to be…". The student never sees a reference, so it must not learn to say that. Any teacher answer matching these phrases is marked `"leak": true` in `teacher_data.jsonl` and skipped. Extra problems from a pool (`--pool-factor`, 4× by default) take its place. In the first version, 56% of answers leaked.
-
-**Outputs** go to `runs/<run-name>/`:
-
-| File | Contents |
-|---|---|
-| `teacher_data.jsonl` | The teacher's answers, generated once, each marked as leaked or not |
-| `teacher_stats.json` | How many answers were generated, leaked, and used; how many hit the length cap |
-| `train_log.jsonl` | One line per step: learning rate, distillation loss, rewards, gradient norm, time |
-| `checkpoint.pt` | Saved every 5 steps, for resuming |
-| `experts/` | The final trained experts |
-
-**Choices the paper doesn't specify** (all can be changed with command-line options):
-- training data: DeepScaleR, with AIME 2024 overlaps removed
-- the teacher's privileged information: a reference solution in a system message, with the same user message as the student
-- leaked teacher answers are skipped
-- JSD divergence
-- λ = 0.5, α = 0.5, γ = 0.5, z₀ = 0.5
-- answers capped at 2,048 tokens
-- top-2 routing
-- the original model as the Yes/No semantic judge
-
-**One change from the paper:** the learning rate is 1e-4 (5-step warmup, then cosine decay to 1e-5) instead of Table 5's 5e-6. With 5e-6, the distillation loss stayed flat for 68 steps in the first full run. To use the paper's value, add `--lr 5e-6`.
-
-## Sleep Stage 2: dreaming
-
-Stage 2 (paper Section 3.4) starts from the Stage 1 experts. The model writes synthetic practice problems ("dreams"), keeps the ones that help, and trains on them. The paper tests dreaming on SQuAD and ARC, not on math, so this math version is our adaptation.
-
-| File | What it does |
-|---|---|
-| `training/sleep_stage2.py` | Dreams, tests each dream, and updates the experts on the rewarded dreams |
-| `slurm/run_sleep_stage2.sbatch` | Slurm job in the `gpu` partition |
-| `training/sleep_experts.py` | Also has the random-expert switch and the hand-written LoRA used to test dreams |
-
-**One round, for each task**
-1. **Task:** one of the 3,200 Stage 1 problems with an integer answer that the model solves sometimes (1–6 of 8 attempts). No new DeepScaleR problems are used.
-2. **Before:** 8 attempts at the problem, counting the correct answers.
-3. **Dream:** the model writes 6 new practice problems on the same ideas, each with a worked solution. Every router also turns on one random extra expert. Dreams that break the format, have no `\boxed{}` answer, or copy the original problem are dropped.
-4. **Select:** keep the 2 dreams with the largest gradient (the paper's importance score), plus 1 random dream.
-5. **Test each kept dream:** fine-tune a small LoRA (rank 16) on it, then make 8 attempts again with the same random seed. **Reward 1 if more are correct than before.** Then reset the LoRA, so the next dream starts from the same model.
-
-**After each round (ReST-EM):** the experts train on every rewarded dream in two ways: original problem → the dream (to dream better), and practice problem → its solution (to learn the math). The default is 2 rounds of 32 tasks.
-
-**Steps**
-1. Quick test, about 20–30 minutes. It uses short answers with thinking off, so it checks that everything runs, not the results:
-   ```bash
-   sbatch --time=01:00:00 slurm/run_sleep_stage2.sbatch --rounds 1 --tasks-per-round 2 --dreams 3 --tau-samples 4 --no-thinking --tau-len 768 --dream-len 384 --run-name sleep_stage2_smoke
-   ```
-2. Full run, in `runs/sleep_stage2/`. If it hits the time limit, submit the same command again.
-   ```bash
-   sbatch slurm/run_sleep_stage2.sbatch
-   ```
-3. Benchmark:
-   ```bash
-   sbatch slurm/run_aime24.sbatch --experts runs/sleep_stage2/experts
-   ```
-
-**Outputs** go to `runs/<run-name>/`:
-
-| File | Contents |
-|---|---|
-| `round_N/screen.jsonl` | Correct attempts for each problem checked as a possible task |
-| `round_N/tasks.jsonl` | For each task: the before score, every dream (text, valid, copy, importance, after score, reward) |
-| `round_N/round_stats.json` | Dreams valid, tested and rewarded; the update's loss |
-| `round_N/experts/` | The experts after round N |
-| `experts/` | The final experts |
-
-**Our choices** (the paper doesn't specify these for math; all can be changed with command-line options): what a dream is, the before/after test, 6 dreams with 2 + 1 kept, 8 attempts of up to 2,048 tokens, dreams of up to 1,024 tokens with thinking off, LoRA rank 16 with 5 steps at lr 1e-3, ReST-EM at lr 2e-5 for 2 epochs, and the gradient size as the importance score.
-
-**Know before reading the results:** with 8 attempts, a dream can look helpful by luck. Stage 2 could also undo some Stage 1 gains, so compare base, Stage 1 and Stage 2 on AIME with the same settings.
-
-**Experts used by the INT8 benchmarks.** C and D use one Stage 2 expert checkpoint (`experts.pt` sha256 `e5539120…`, see [Checkpoints](#checkpoints-and-data-supplied-separately-not-in-git)). Yogesh provided it as `latest_experts/`. To use your own Stage 2 output, copy `runs/sleep_stage2/experts/` (`experts.pt` + `expert_config.json`) to `checkpoints/latest_experts/`. The cluster runners stop (`BLOCKER.json`) when `experts.pt` or `model.safetensors` differs from the reported files. To use other files, pass the new hashes with `--experts-sha256`, `--expert-config-sha256-prefix` and `--w8a8-sha256`.
-
-## W8A8 checkpoint creation (compression)
-
-`quantization/compression/quantize_w8a8.py` makes `checkpoints/qwen3_4b_w8a8/` with LLM Compressor 0.15.0:
-- **Recipe (`recipe.yaml`):** `GPTQModifier`, scheme `W8A8`, targets every decoder `Linear` (252 layers: q/k/v/o/gate/up/down × 36), `lm_head` ignored, `dampening_frac` 0.01, block size 128, `actorder` static.
-- **Quantization:** INT8 weights, symmetric, one scale per output channel. INT8 activations, symmetric, one scale per token, computed at run time.
-- **No SmoothQuant:** it would rescale `post_attention_layernorm`, whose output also feeds the Sleep experts.
-- **Calibration:** 128 DeepScaleR problems with reference solutions (max 1,024 tokens, 70,153 tokens in total, seed 0), formatted with the evaluation chat template. AIME 2024 and 2025 problems are removed (word 8-gram overlap and exact match). The rows used are listed in `quantization_info.json`.
-- **Backbone only:** the Sleep experts are attached at inference time from their own checkpoint.
-
-```powershell
-conda activate cs5130-llmc
-$env:PYTHONPATH = "$PWD\training;$PWD\benchmarking\evaluation;$PWD\benchmarking\common;$PWD\quantization\runtime"
-python quantization/compression/quantize_w8a8.py --revision 1cfa9a7208912126459214e8b04321603b3df60c --out checkpoints/qwen3_4b_w8a8
-```
-
-The calibration data `agentica-org/DeepScaleR-Preview-Dataset` is downloaded on first use. The command needs `training/` and `benchmarking/evaluation/` on the path: it reuses `sleep_stage1.decontaminate` and `aime24_eval.build_prompt`.
-
-**The benchmarks did not re-run this step.** They all used the one existing checkpoint (`model.safetensors` sha256 `36a6450b…`). A new GPTQ run has not been checked to reproduce that file bit for bit. To reproduce the reported numbers, use the original checkpoint.
-
-## W8A8 INT8 runtime
-
-`quantization/runtime/` loads the checkpoint and runs its 252 projections in INT8. It does not use compressed-tensors' dequantize-to-BF16 path:
-- **`w8a8_int_mm.W8A8Linear`:** quantizes the activations per token, then runs `torch._int_mm` (INT8 × INT8 → INT32) and rescales.
-  - `_int_mm` needs more than 16 rows, so inputs with fewer rows are zero-padded to 17.
-  - `lm_head` and the embeddings stay BF16.
-- **`w8a8_int_mm_smoke_local.build_model()`:** builds the BF16 `Qwen/Qwen3-4B@1cfa9a72` skeleton, replaces the 252 projections with `W8A8Linear` from `model.safetensors`, and checks that the other 146 tensors match the skeleton.
-- **End-to-end smoke test** (one prompt, 32 new tokens; it needs a CUDA GPU and the W8A8 checkpoint):
-  ```bash
-  python quantization/runtime/w8a8_int_mm_smoke_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts
-  ```
-
-Both benchmarks verify that INT8 really runs. They profile the decode step, count INT8 GEMM kernels (252 expected) and check per-module host counters of `torch._int_mm` calls. The details per protocol are below.
-
-## The two INT8 benchmark protocols
-
-| | Desktop (`benchmarking/desktop_6144/`) | Explorer cluster (`benchmarking/explorer_h200_32k/`) |
-|---|---|---|
-| Runner | `aime24_thinking_local.py` | `aime24_b_int8_thinking.py` (B), `aime24_d_int8_fp32experts_thinking.py` (D) |
-| Configs run | B → A → D → C, one process, one config on the GPU at a time | B (job 12500310), D (job 12507228), one Slurm job each |
-| Software | torch 2.11.0+cu128, transformers 5.21.0 | torch 2.8.0+cu128, transformers 5.24.0 |
-| Model | `Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c` | same |
-| Data | AIME 2024 (HuggingFaceH4/aime_2024, train), all 30, dataset order | same |
-| Prompt | `aime24_eval.build_prompt`: problem, blank line, "Please reason step by step, and put your final answer within \boxed{}.", Qwen3 chat template, `enable_thinking=True` | same; the dataset sha256 (`64ee8780…`) and chat-template sha256 (`a55ee1b1…`) recorded by both protocols are identical |
-| Sampling | T 0.6, top_p 0.95, top_k 20, min_p 0. A custom sampler outside the CUDA graph, in the same order as transformers' warpers (temperature → top-k → top-p), then multinomial | T 0.6, top_p 0.95, top_k 20, min_p 0 through `model.generate` (`aime24_eval.generate_batch`) |
-| Token limit | **6,144 new tokens** | **32,768 total context**: `max_new_tokens` = 32,768 − 416 (longest prompt) = 32,352 |
-| Batch size | 1 | 19 and 11 (IDs 60–78 and 79–89) |
-| Seeds | seed 0, one sample per question; a per-question `torch.Generator('cuda')` seeded with `0 * 100003 + dataset index` | seed 0, one sample per question; `torch.manual_seed(0 * 100003 + b)` per batch, b ∈ {0, 19} |
-| Execution | SDPA, static KV cache (prompt + 6,144), eager prefill, **CUDA Graph decode step** | SDPA, **batched eager `model.generate`**, dynamic KV cache, left padding, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` |
-| Sleep experts | C, D: `sleep_experts.load_experts`, **FP32** expert compute (unchanged forward); BF16 (C) or W8A8 (D) backbone | D: same experts, **FP32** compute (router, A, B in FP32, matmul precision highest, no TF32), W8A8 backbone |
-| Scoring | `aime24_eval.extract_answer` / `is_correct`: last `\boxed{}` after `</think>`, whole-text fallback when `</think>` is missing; no answer = incorrect | same; also reports strict accuracy (no fallback) |
-| INT8 checks | **Before every question:** graph logits == eager logits; every W8A8 module ran `_int_mm` in eager; the profiler counts 252 INT8 GEMMs per graph replay (up to 3 captures). **Once per config:** eager vs graph sampled generation (256 tokens) identical. | **Once:** strict validation (eager + batched decode with 252 INT8 GEMM kernels and 252 `_int_mm` calls per step, short generation, full-size 32,768 × 19 KV memory check). **Before every batch:** profiled eager decode step, up to 3 captures. **During every batch:** 252 `_int_mm` calls per step and no BF16 fallback, otherwise the run stops. |
-| INT8 count policy | Kernel count off but logits equal = "INT8 verification incomplete" (warning, continue); unequal logits or a module without `_int_mm` = stop | same rule |
-| Timing | TTFT: request start (template, tokenization, copy, cache reset, prefill, first sample) to the first token. TPOT = (E2E − TTFT)/(n − 1). Throughput = tokens / E2E summed over questions. Batch 1, so per-question latencies. | TTFT: `generate()` start to the batch's first token, shared by the rows. E2E: to the step that produced the row's EOS. Throughput = all tokens / batch wall time (batched). |
-
-Model load, warm-up, CUDA Graph capture and all INT8 checks are outside the timed regions in both protocols.
-
-### Local benchmark (6,144 new tokens)
-
-Needs `checkpoints/qwen3_4b_w8a8/` (B, D), `checkpoints/latest_experts/` (C, D), the cached model revision and dataset, and the `cs5130-llmc` env. From the repository root in PowerShell:
-
-```powershell
-conda activate cs5130-llmc
-$env:PYTHONPATH = "$PWD\training;$PWD\benchmarking\evaluation;$PWD\benchmarking\common;$PWD\quantization\runtime"
-$env:HF_HUB_OFFLINE = "1"; $env:HF_DATASETS_OFFLINE = "1"
-# smoke test: config B, first question, 64 new tokens, untimed
-python benchmarking/desktop_6144/aime24_thinking_local.py --smoke --configs B --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/smoke/thinking_local_B
-```
-
-Full run, in the same PowerShell window (it uses the settings above): B, A, D, C, 30 questions each.
-
-```powershell
+```bash
+python quantization/runtime/w8a8_int_mm_smoke_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts
 python benchmarking/desktop_6144/aime24_thinking_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts --out results/aime24_thinking_local_6144
 ```
 
-- **Resume:** run the same command with the same `--out`; saved questions are skipped. Each question is appended to `<out>/<config>/generations.jsonl` as soon as it finishes.
-- **Reports:** `<out>/CURRENT_SUMMARY.md` and `.json` are rewritten after every question. `<out>/summaries/` gets a snapshot every 10 questions per config. `--report-only` rebuilds the reports from saved records.
-- **Options:** `--configs` picks a subset, in the given order.
-- **Fixed settings:** `--max-new-tokens` must stay 6144 except with `--smoke`.
-- **Windows:** closing the console window kills the run. The reported run was started as a detached process with `Invoke-CimMethod Win32_Process Create`.
+The local runner supports `--configs` to select configurations, `--smoke` for a short validation run, and `--report-only` to rebuild reports. Resubmitting with the same output directory skips completed questions.
 
-### Cluster benchmark (32,768-token context)
-
-Needs `checkpoints/qwen3_4b_w8a8/` (B and D), `checkpoints/latest_experts/` (D), the model and dataset cached in `$HF_HOME` (default `/scratch/$USER/hf_cache`), and `~/envs/pydl` with `torch==2.8.0+cu128`. From the repository root on the login node:
+### 6. Run the Explorer W8A8 benchmark
 
 ```bash
 mkdir -p logs
-sbatch slurm/smoke_aime24_b_int8_h200.sbatch                 # optional: preflight + strict INT8 validation only
-sbatch slurm/run_aime24_b_int8_h200.sbatch                   # config B, seed 0, 30 questions
-sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch       # config D, seed 0, 30 questions
+sbatch slurm/smoke_aime24_b_int8_h200.sbatch
+sbatch slurm/run_aime24_b_int8_h200.sbatch
+sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch
 ```
 
-- **Checkpoint locations:** override with environment variables, e.g. `W8A8_DIR=/path/to/qwen3_4b_w8a8 EXPERTS_DIR=/path/to/latest_experts sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch`.
-- **Account:** add `--account=<account>` if you don't use your default Slurm account.
-- **Preflight:** each job checks the allocated device and PyTorch version, and tests `torch._int_mm` for exactness. The runner then checks the W8A8 (and expert) sha256 and that the inputs match `benchmarking/explorer_h200_32k/aime24_expected_inputs.json`, and runs the strict INT8 validation before any timed generation.
-- **Outputs:** `results/aime24_b_int8_think_ctx32768_h200/` and `results/aime24_d_int8_fp32experts_think_ctx32768_h200/`. Reports are in `reports/`, per-question records in `runs/<run-id>/generations.jsonl`, and the job's state in `control/STATUS` and `control/status.log`.
-- **Resubmitting:** the same command resumes from saved records.
-- **If the runner fails:** the job keeps the GPU and waits. `touch <out>/control/RELAUNCH` relaunches it after a fix; `touch <out>/control/STOP` releases the GPU.
+These committed job scripts reproduce the single-seed execution protocol. A four-seed evaluation requires configuring the Python runner with `--seeds 0 1 2 3` and sufficient cluster allocations. Do not label a single completed seed as avg@4.
 
-## Provenance
+For the cluster jobs, keep the original verified checkpoint hashes or configure the runner to accept the hashes of your own checkpoints. Consult the runner arguments and Slurm configuration before submitting jobs with different resources or files.
 
-How the committed code relates to the code that produced the results. Hashes are sha256; "logged" means recorded at launch in the job's `control/status.log` (cluster) or in the run's `protocol.json` (desktop).
+## Reproducibility and limitations
 
-| File in this repo | Came from | Status |
-|---|---|---|
-| `training/*.py`, `benchmarking/evaluation/*.py`, `notebooks/*`, `requirements.txt` | `origin/main` (3c49d1a), moved only | byte-identical; the Explorer and desktop copies have the same hashes (`aime24_eval.py` `7315a1c2`, `sleep_experts.py` `78be122e`, logged by both cluster jobs) |
-| `slurm/run_aime24.sbatch`, `run_aime25.sbatch`, `run_sleep_stage1.sbatch`, `run_sleep_stage2.sbatch` | `origin/main`, moved | **edited:** new script paths in comments and `python` lines, a repo-root check and the `PYTHONPATH` export; nothing else |
-| `benchmarking/desktop_6144/aime24_thinking_local.py` | desktop | **edited, report labels only:** `HEADER` and the summary title now read "Local benchmark" without the GPU name; otherwise identical to the file that ran (mtime before launch). The run's `protocol.json` logs `code_sha256` `e5e5f8ed…`, a hash of the source of the timed/sampling/graph functions; recomputing it from this checkout gives the same value |
-| `benchmarking/common/aime24_bench.py`, `aime24_graph_bench.py`, `aime24_graph_test.py`, `aime24_graph_ab30.py`, `bf16_smoke_test.py`; `quantization/runtime/*.py` | desktop = Explorer (same hashes) | byte-identical; the hashes match those logged by both cluster jobs (`687ddbaa`, `6260bcf9`, `0f057a87`, `5452ffd6`, `0f79db45`, `c41df870`, `02e0d3c8`) |
-| `benchmarking/common/aime24_ab30_timed.py` | Explorer cluster job directories | byte-identical to the version logged by both cluster jobs (`d79f90b3`); the cluster runners import only `Tee` from it. The desktop copy (`8ea89e70`) differs only in the INT8-incomplete policy of its own no-thinking driver and is not included |
-| `benchmarking/explorer_h200_32k/aime24_b_int8_thinking.py` | Explorer (logged `dd5ac1f4`) | **edited, one line**, and committed with LF line endings: the original had CRLF, which the repo's `.gitattributes` (`eol=lf`) normalizes. The fingerprint hash of `w8a8_int_mm.py` is now read via `inspect.getfile(W8A8Linear)` instead of a file next to the runner. Same value, so run fingerprints and run directories are unchanged. **Report output also edited:** titles start with "Cluster benchmark", the GPU-model row and GPU names are gone from the reports, and the "Differences" text no longer names GPUs and gives the job script's resources. None of this is in `runner_sha256`; existing `meta.json` files are not rewritten, new run directories get the new "Differences" text |
-| `benchmarking/explorer_h200_32k/aime24_d_int8_fp32experts_thinking.py` | Explorer (logged `218af403`) | **edited, the same one line and the same report-output changes** |
-| `benchmarking/explorer_h200_32k/aime24_expected_inputs.json` | Explorer = desktop | byte-identical (`5beaa0f2`) |
-| `slurm/run_aime24_b_int8_h200.sbatch`, `run_aime24_d_int8_fp32experts_h200.sbatch`, `smoke_aime24_b_int8_h200.sbatch` | Explorer (`145b47b0`, `3f0d6003`, `0f24feb2`) | **edited:** scratch paths → repo-relative paths, `W8A8_DIR` / `EXPERTS_DIR`; log paths → `logs/`; account line removed; comments updated for the cluster setup. Resources, preflight, recovery logic and Python arguments unchanged. The smoke script's unreachable done-threshold now reads 30 instead of 120 (it runs `--validate-only`, which saves no records) |
-| `slurm/create_dl_env_v2.sbatch` | desktop | **edited:** lock-file default → `envs/explorer-pydl-requirements-lock.txt`, log → `logs/` |
-| `envs/explorer-pydl-requirements-lock.txt` | Explorer `~/envs/pydl/requirements-lock.txt` (final `pip freeze`, 2026-12-06) | copied; the env's torch / transformers / datasets match the versions the cluster jobs logged |
-| `envs/desktop-win-cu128-requirements.txt` | desktop `requirements-llmc-win.txt` | copied; torch / transformers match the desktop run's `protocol.json` |
-| `quantization/compression/quantize_w8a8.py` | desktop | byte-identical (`bf769695`) to the copy saved next to the reported checkpoint. The checkpoint does not record the script's hash, so the link is by location and time (script 02:08, checkpoint 02:13 on 2026-12-06) |
-| `quantization/compression/recipe.yaml`, `quantization_info.json` | the reported checkpoint directory | copied, CRLF → LF |
+- **Separate protocols:** fixed new-token and total-context limits, different batching and runtime implementations prevent direct local-versus-cluster speed comparisons.
+- **Sample size:** the local results represent 30 sampled generations per configuration and do not establish statistical significance or a universal minimum token requirement.
+- **Checkpoint provenance:** the final expert checkpoint was supplied without a complete training log; the exact training run cannot be reconstructed from the repository alone.
+- **Data overlap:** AIME24 overlap filtering is implemented; complete AIME25 training decontamination and broader pretraining contamination are not established.
+- **INT8 execution:** a profiler count warning is not equivalent to complete verification. Runtime logs should be retained with any benchmark claims.
+- **Explorer aggregates:** the presentation's four-attempt figures require reconciliation with complete per-seed results before being treated as independently verified measurements.
+- **Artifacts:** large weights, expert checkpoints, caches and raw generations are supplied or generated separately rather than committed to Git. Pinned dependency files and checkpoint hashes support reproducibility but do not guarantee bitwise-identical retraining.
 
-**Not verified:**
-- **Expert checkpoint:** which training run (code version, job, settings) produced the Stage 2 `experts.pt` (`e5539120…`). It arrived without a training log.
-- **Explorer training runs:** which versions of `sleep_stage1.py` / `sleep_stage2.py` produced it; the repo versions are assumed.
-- **Recompression:** that re-running `quantize_w8a8.py` reproduces `36a6450b…` bit for bit.
-- **Desktop W8A8 hash:** the desktop runner records the W8A8 path but not its hash. The file used (`36a6450b…`) was checked by hand before the launch and again when this branch was prepared.
-- **The edited sbatch files** have passed `bash -n` but have not been submitted; the originals ran.
+## References
 
-**Not included** (development, diagnostics or earlier protocols, not needed by the documented commands):
-- **No-thinking A/B pipelines and their Slurm scripts:** `aime24_ab30_explorer.py`, `run_aime24_ab30_graph32k*.sbatch`. The no-thinking drivers' own CLIs in `benchmarking/common/` (`aime24_bench.py`, `aime24_graph_*.py`, `aime24_ab30_timed.py`) are kept only as libraries. Their `fingerprint()` path still expects `w8a8_int_mm.py` next to `aime24_bench.py`, so their W8A8 command lines are not supported in this layout.
-- **Pilots and diagnostics:** `aime24_long_*.py`, `w8a8_decode_diag.py`, `w8a8_cuda_graph_proto.py`, `graph_vs_eager_check.py`, `replay_check_diag_local.py`, the layer and padding tests, `int8_smoke_test_local.py`, `bf16_smoke_test_local.py`.
-- **The W8A16 experiment:** `quantize_w8a16.py`.
-- **Private notes and logs:** `HANDOFF.md`, `explorer_commands.txt`, and the `create-dl-env.*.out` logs.
+- Behrouz et al. (2026). [*Language Models Need Sleep: Learning to Self-Modify and Consolidate Memories*](https://arxiv.org/abs/2606.03979v2).
+- Qwen. [Qwen3-4B model card](https://huggingface.co/Qwen/Qwen3-4B).
+- Agentica. [DeepScaleR-Preview-Dataset](https://huggingface.co/datasets/agentica-org/DeepScaleR-Preview-Dataset).
+- Hugging Face H4. [AIME 2024](https://huggingface.co/datasets/HuggingFaceH4/aime_2024).
 
-## Notes
+---
 
-- **Cut-off answers:** an answer counts as "truncated" if it hits the length limit before finishing. It usually has no `\boxed{}` and is scored wrong. A high truncated count means the length limit is too low.
-- **Explorer login nodes** kill processes that import torch. Run torch code only inside jobs.
-- **sbatch rejects CRLF line endings.** The repo stores text files with LF (`.gitattributes`). Keep it that way when editing on Windows.
+<div align="center">
+
+**Mehmet Önal & Yogesh Satish Jethani**  
+Northeastern University · Fall 2026  
+CS 5130 — Model Optimization & Efficient Inference Systems
+
+</div>
