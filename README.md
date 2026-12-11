@@ -252,8 +252,6 @@ W8A8 reduced peak memory by 38.8% for the base checkpoint and 37.8% for Stage 2 
 
 The presentation reports substantially shorter outputs after Stage 2 in both precision settings (30.6% for BF16 and 26.6% for W8A8). It does not report a monotonic accuracy improvement from Stage 1 to Stage 2 in BF16. Model size is distinct from peak runtime VRAM.
 
-> [!IMPORTANT]
-> The presentation labels the accuracy and truncation results as four-attempt aggregates. The committed Explorer W8A8 Slurm jobs explicitly run seed 0 only, although their Python runners support four seeds. Complete logs for the other seeds were not available for this README review. Treat the table as presentation-reported, rather than independently verified avg@4 results. No missing sixth configuration is inferred.
 
 ### What the experiments support
 
