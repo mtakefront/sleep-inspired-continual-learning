@@ -13,7 +13,7 @@
 **Mehmet Önal · Yogesh Satish Jethani**  
 Northeastern University · CS 5130 — Applied Programming and Data Processing for AI
 
-[Overview](#overview) · [Architecture](#system-architecture) · [Results](#experimental-results) · [Repository](#repository-structure) · [Reproduction](#getting-started)
+[Overview](#overview) · [Architecture](#system-architecture) · [Results](#experimental-results) · [Repository](#repository-structure) · [Quick start](#2-run-the-end-to-end-pipeline) · [Reproduction](#getting-started)
 
 </div>
 
@@ -295,8 +295,9 @@ sleep-inspired-continual-learning/
 │   └── explorer_h200_32k/             # Longer-context cluster runners
 ├── notebooks/                        # Initial model-scale benchmarks
 ├── envs/                             # Environment dependency files
-├── slurm/                            # Training and benchmarking jobs
+├── slurm/                            # Training and benchmarking jobs; pipeline.sh chains them
 ├── results/                          # Benchmark output and metadata
+├── pipeline.py                       # One-command end-to-end pipeline
 ├── requirements.txt
 └── README.md
 ```
@@ -326,7 +327,7 @@ pip install -r envs/desktop-win-cu128-requirements.txt --extra-index-url https:/
 
 For Explorer, the cluster environment is defined in [`envs/explorer-pydl-requirements-lock.txt`](envs/explorer-pydl-requirements-lock.txt). The supplied Slurm jobs expect `~/envs/pydl`; configure this path or create it with the environment job below. Run GPU workloads in allocated jobs, not on the login node.
 
-All commands are intended to be run from the repository root. Direct Python commands require the shared modules on `PYTHONPATH`:
+All commands are intended to be run from the repository root. The pipeline below and the Slurm jobs set the cross-folder module path themselves, and `python pipeline.py run SCRIPT [ARGS...]` runs any single script with it. To call a script directly with `python`, put the shared modules on `PYTHONPATH` first:
 
 ```bash
 export PYTHONPATH="$PWD/training:$PWD/benchmarking/evaluation:$PWD/benchmarking/common:$PWD/quantization/runtime${PYTHONPATH:+:$PYTHONPATH}"
@@ -338,7 +339,31 @@ Windows PowerShell:
 $env:PYTHONPATH = "$PWD\training;$PWD\benchmarking\evaluation;$PWD\benchmarking\common;$PWD\quantization\runtime"
 ```
 
-### 2. Train the Sleep experts
+### 2. Run the end-to-end pipeline
+
+[`pipeline.py`](pipeline.py) runs every stage in order with one command: environment check → Stage 1 → Stage 2 → expert export → W8A8 quantization → INT8 runtime check → local benchmark → AIME24 evaluation.
+
+```bash
+python pipeline.py --smoke     # short end-to-end check on one GPU; outputs under runs/smoke/
+python pipeline.py             # full pipeline
+```
+
+- **No manual steps between stages.** Each stage reads the previous stage's output. The export step copies the Stage 2 experts to `checkpoints/latest_experts/` and records their sha256.
+- **Resumable.** Steps whose outputs exist are skipped (`--force` reruns them), and the training and benchmark scripts resume interrupted work. After a failure the pipeline prints the exact command to resume, for example `python pipeline.py --from bench-local`.
+- **Logged.** Each step writes `logs/pipeline/<time>/<step>.log`, plus a `summary.json` with the status and duration of every step.
+- **Separate environments.** `--quant-python` runs the quantization step with the LLM Compressor environment; `--python` selects the training and benchmark interpreter.
+- **Start from existing checkpoints.** `python pipeline.py --experts checkpoints/latest_experts --w8a8 checkpoints/qwen3_4b_w8a8` skips training and quantization.
+- **Other options.** `--steps` and `--from` select steps; `--dry-run` prints the commands without running them; `--stage1-args`, `--stage2-args`, `--bench-args` and `--eval-args` pass extra arguments to the scripts.
+
+On Explorer, [`slurm/pipeline.sh`](slurm/pipeline.sh) submits training and the BF16 evaluations as one chain of dependent Slurm jobs. Stage 2 starts only after Stage 1 succeeds, and each evaluation starts only after the checkpoint it needs exists:
+
+```bash
+bash slurm/pipeline.sh             # DRY_RUN=1 prints the sbatch commands without submitting
+```
+
+The sections below run the same stages individually.
+
+### 3. Train the Sleep experts
 
 On Explorer, after configuring the Slurm environment:
 
@@ -351,9 +376,9 @@ sbatch slurm/run_sleep_stage1.sbatch
 sbatch slurm/run_sleep_stage2.sbatch
 ```
 
-The default Stage 1 and Stage 2 expert directories are `runs/sleep_stage1_v2/experts/` and `runs/sleep_stage2/experts/`. For inference, place the desired Stage 2 `experts.pt` and `expert_config.json` under `checkpoints/latest_experts/`.
+The default Stage 1 and Stage 2 expert directories are `runs/sleep_stage1_v2/experts/` and `runs/sleep_stage2/experts/`. For inference, the benchmarks read the Stage 2 `experts.pt` and `expert_config.json` from `checkpoints/latest_experts/`; `python pipeline.py --steps export` copies them there.
 
-### 3. Evaluate BF16 models
+### 4. Evaluate BF16 models
 
 ```bash
 # Baseline smoke test
@@ -366,7 +391,7 @@ sbatch slurm/run_aime24.sbatch --num-samples 4 --experts runs/sleep_stage2/exper
 sbatch slurm/run_aime25.sbatch
 ```
 
-### 4. Build the W8A8 checkpoint
+### 5. Build the W8A8 checkpoint
 
 With the dedicated compression environment active:
 
@@ -381,7 +406,7 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwe
 python -c "from datasets import load_dataset; load_dataset('HuggingFaceH4/aime_2024', split='train')"
 ```
 
-### 5. Run the fixed-budget local benchmark
+### 6. Run the fixed-budget local benchmark
 
 ```bash
 python quantization/runtime/w8a8_int_mm_smoke_local.py --w8a8 checkpoints/qwen3_4b_w8a8 --experts checkpoints/latest_experts
@@ -390,7 +415,7 @@ python benchmarking/desktop_6144/aime24_thinking_local.py --w8a8 checkpoints/qwe
 
 The local runner supports `--configs` to select configurations, `--smoke` for a short validation run, and `--report-only` to rebuild reports. Resubmitting with the same output directory skips completed questions.
 
-### 6. Run the Explorer W8A8 benchmark
+### 7. Run the Explorer W8A8 benchmark
 
 ```bash
 mkdir -p logs
