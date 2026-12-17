@@ -1,6 +1,6 @@
 # Results: final summaries and run metadata
 
-These folders hold small, final summaries copied from the saved run outputs. The two protocols are kept apart and **must not be compared with each other** (see the main README, "The two INT8 benchmark protocols").
+These folders hold small, final summaries copied from the saved run outputs. The two protocols are kept apart and **must not be compared with each other** (see the main README, "Execution protocols").
 
 Not included: raw generations (`generations.jsonl`, `tokens.jsonl`), job logs, checkpoints and experts. They are kept outside Git.
 
@@ -28,6 +28,8 @@ Configs A, B, C and D, 30/30 each. The run was one process on 2026-12-08, 11:08:
 INT8 status: B and D verified on 30/30 questions. The profiler counted 252 INT8 GEMMs per graph replay, graph logits equalled eager logits, and every W8A8 module ran `torch._int_mm`.
 
 ## Cluster benchmark (`cluster_32k/`): thinking mode, 32,768-token context, batch sizes 19 and 11
+
+**Single-seed run (seed 0).** This folder is not the source of the Explorer table in the main README. That table reports Yogesh Satish Jethani's four-seed Explorer runs (120 responses per configuration), whose per-seed outputs are not committed here.
 
 Configs B and D only, 30/30 each. Runners: `aime24_b_int8_thinking.py` (B) and `aime24_d_int8_fp32experts_thinking.py` (D); paths and commands are in the main README.
 

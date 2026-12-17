@@ -199,7 +199,7 @@ The general BF16 evaluator also supports Stage 1 checkpoints, enabling the inter
 | Token budget | 6,144 new tokens | 32,768 total context tokens |
 | Sampling | Thinking, T=0.6, top-p=0.95, top-k=20 | Same nominal sampling settings |
 | Execution | Batch 1; eager prefill, CUDA Graph decode, static KV cache | Batched eager generation, dynamic KV cache |
-| Reported repetitions | 1 per problem | Presentation reports avg@4; committed INT8 jobs use one seed |
+| Reported repetitions | 1 seed; 30 responses | 4 seeds; 120 responses per configuration |
 
 Accuracy measures exact normalized integer answer correctness, using the final boxed answer. Missing answers are incorrect. Truncation tracks responses that reach the generation limit without completing normally. TTFT is time to first token, TPOT is average time per subsequent output token, and E2E latency is end-to-end generation time. Timing excludes model loading, warm-up and validation. The two environments must be interpreted separately because they differ in token budget, batching, sampling implementation and timing scope.
 
@@ -239,18 +239,20 @@ W8A8 reduced peak memory by 38.8% for the base checkpoint and 37.8% for Stage 2 
 
 ### 2. Explorer HPC — longer-context benchmark
 
-*Source: final project presentation, results slide 13. Five configurations are shown in the supplied table. Figures below are reproduced as team-reported values, pending reconciliation against complete per-seed logs.*
+*Source: Yogesh Satish Jethani's Explorer runs, four seeds per configuration (120 responses each); also final project presentation, results slide 13. Accuracy, truncation and mean output tokens use all four seeds; throughput is for one seed. The per-seed outputs of these runs are not committed to this repository.*
 
 | Metric | BF16 Base | BF16 Stage 1 | BF16 Stage 2 | W8A8 Base | W8A8 Stage 2 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Accuracy (reported avg@4, %) ↑ | 72.5 | 75.0 | 73.0 | 72 | 74 |
+| Accuracy (avg@4, four seeds, %) ↑ | 72.5 | 75.0 | 73.0 | 72 | 74 |
 | Truncation (%) ↓ | 5.8 (7/120) | 2.5 (3/120) | 3.33 (4/120) | 6.67 (8/120) | 5 (6/120) |
 | Mean output tokens ↓ | 14,371 | 11,189 | 9,971 | 14,790 | 10,857 |
 | Time per 30 problems (min) ↓ | 121.7 | 109.0 | 105.0 | 138.3 | 131.9 |
 | Throughput (tok/s, one seed) ↑ | 59.1 | 51.3 | 52.7 | 50.6 | 51.8 |
 | Model size (GB) ↓ | 8.04 | 8.28 | 8.28 | 4.41 | 4.65 |
 
-The presentation reports substantially shorter outputs after Stage 2 in both precision settings (30.6% for BF16 and 26.6% for W8A8). It does not report a monotonic accuracy improvement from Stage 1 to Stage 2 in BF16. Model size is distinct from peak runtime VRAM.
+Across the four seeds, Stage 2 produces substantially shorter outputs in both precision settings (30.6% for BF16 and 26.6% for W8A8). Accuracy does not improve monotonically from Stage 1 to Stage 2 in BF16. Model size is distinct from peak runtime VRAM.
+
+The committed [`results/cluster_32k/`](results/cluster_32k/) folder holds a separate single-seed (seed 0) W8A8 run of configurations B and D (accuracy 70.0% and 63.3%). It is not the source of the table above.
 
 
 ### What the experiments support
@@ -258,7 +260,7 @@ The presentation reports substantially shorter outputs after Stage 2 in both pre
 - Sleep adaptation can improve reasoning within a constrained generation budget in the measured local setting.
 - Shorter outputs can reduce total generation latency even when individual decode steps become slower.
 - INT8 backbone compression can preserve a portion of the observed Sleep improvement while reducing memory use.
-- The longer-context results suggest a quality–efficiency trade-off across training stages; they require repetition-level verification before stronger claims are made.
+- The longer-context, four-seed results suggest a quality–efficiency trade-off across training stages: similar accuracy with shorter outputs after Stage 2. Four seeds on 30 problems do not establish statistical significance.
 
 ## Repository structure
 
@@ -382,7 +384,7 @@ sbatch slurm/run_aime24_b_int8_h200.sbatch
 sbatch slurm/run_aime24_d_int8_fp32experts_h200.sbatch
 ```
 
-These committed job scripts reproduce the single-seed execution protocol. A four-seed evaluation requires configuring the Python runner with `--seeds 0 1 2 3` and sufficient cluster allocations. Do not label a single completed seed as avg@4.
+These committed job scripts run seed 0 only; they produced the single-seed run in `results/cluster_32k/`. The four-seed Explorer results above were produced in separate runs. To run four seeds with these scripts, configure the Python runner with `--seeds 0 1 2 3` and sufficient cluster allocations. Do not label a single completed seed as avg@4.
 
 For the cluster jobs, keep the original verified checkpoint hashes or configure the runner to accept the hashes of your own checkpoints. Consult the runner arguments and Slurm configuration before submitting jobs with different resources or files.
 
@@ -393,7 +395,7 @@ For the cluster jobs, keep the original verified checkpoint hashes or configure 
 - **Checkpoint provenance:** the final expert checkpoint was supplied without a complete training log; the exact training run cannot be reconstructed from the repository alone.
 - **Data overlap:** AIME24 overlap filtering is implemented; complete AIME25 training decontamination and broader pretraining contamination are not established.
 - **INT8 execution:** a profiler count warning is not equivalent to complete verification. Runtime logs should be retained with any benchmark claims.
-- **Explorer aggregates:** the presentation's four-attempt figures require reconciliation with complete per-seed results before being treated as independently verified measurements.
+- **Explorer aggregates:** the Explorer table reports four-seed results; their per-seed outputs are not committed, so the table cannot be recomputed from this repository. The committed `results/cluster_32k/` files are a separate seed-0 run.
 - **Artifacts:** large weights, expert checkpoints, caches and raw generations are supplied or generated separately rather than committed to Git. Pinned dependency files and checkpoint hashes support reproducibility but do not guarantee bitwise-identical retraining.
 
 ## References
