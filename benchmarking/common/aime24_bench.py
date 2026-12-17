@@ -6,7 +6,7 @@ AIME24 benchmark for four inference configurations of Qwen3-4B:
   C  BF16 backbone + Sleep experts (BF16)
   D  W8A8 INT8 backbone + the same Sleep experts (BF16)
 
-Protocol (identical for every configuration; same as Benchmark_notebooks/aime24_benchmark.ipynb):
+Protocol (identical for every configuration; same as notebooks/aime24_benchmark.ipynb):
 HuggingFaceH4/aime_2024, user message = problem + "\\n" + INSTRUCTION, Qwen3 chat template with
 enable_thinking=False, tokenizer of the BF16 model revision, greedy decoding, batch size 1, a fixed
 seed before each question, and the notebook's parser (last \\boxed{}, 1-3 digit integer).
@@ -322,7 +322,7 @@ def fingerprint(cfg_name, args, exp_summary, env, inputs):
         from w8a8_int_mm_smoke_local import build_model
         d = Path(args.w8a8)
         fp["backbone"]["w8a8"] = {"model.safetensors_sha256": args._w8a8_sha, "config.json_sha256": sha256_file(d / "config.json"),
-                                  "w8a8_int_mm.py_sha256": sha256_file(Path(__file__).with_name("w8a8_int_mm.py")),
+                                  "w8a8_int_mm.py_sha256": sha256_file(Path(inspect.getfile(sys.modules["w8a8_int_mm"]))),
                                   "build_model_sha256": sha256_text(inspect.getsource(build_model))}
     if c["experts"]:
         _, timed_cls = bf16_expert_classes()

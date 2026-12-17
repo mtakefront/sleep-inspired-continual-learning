@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Explorer A100 job: config B = W8A8 INT8 Qwen3-4B base (no Sleep experts), AIME24 thinking mode, run through Yogesh's own
+Explorer H200 job: config B = W8A8 INT8 Qwen3-4B base (no Sleep experts), AIME24 thinking mode, run through Yogesh's own
 evaluator code path so its accuracy compares with his BF16 base run (aime24_eval.py / run_aime24.sbatch).
 
 Reused from aime24_eval (imported, unmodified): load_problems (dataset order), build_prompt (problem + "\\n\\n" +

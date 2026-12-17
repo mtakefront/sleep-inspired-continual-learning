@@ -1,5 +1,5 @@
 # Isolated LLM Compressor env (native Windows, Python 3.12), resolved by pip --dry-run on 2026-12-06.
-# Install: pip install -r requirements-llmc-win.txt --extra-index-url https://download.pytorch.org/whl/cu128
+# Install: pip install -r envs/desktop-win-cu128-requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
 Jinja2==3.1.6
 MarkupSafe==3.0.4
 PyYAML==6.0.4

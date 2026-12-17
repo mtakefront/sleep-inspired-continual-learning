@@ -9,7 +9,7 @@ requires 36 expert calls per layer per generated step. Everything else (prompt, 
 INT8 policy, records, reports) is the B runner's code unchanged. Results go to a separate D run directory.
 
 Original B docstring follows.
-Explorer A100 job: config B = W8A8 INT8 Qwen3-4B base (no Sleep experts), AIME24 thinking mode, run through Yogesh's own
+Explorer H200 job: config B = W8A8 INT8 Qwen3-4B base (no Sleep experts), AIME24 thinking mode, run through Yogesh's own
 evaluator code path so its accuracy compares with his BF16 base run (aime24_eval.py / run_aime24.sbatch).
 
 Reused from aime24_eval (imported, unmodified): load_problems (dataset order), build_prompt (problem + "\\n\\n" +
@@ -31,7 +31,8 @@ wrong torch._int_mm / host count stops the run; an INT8 GEMM kernel count != 252
 recorded as "INT8 verification incomplete" and the run continues. During each timed batch the W8A8 host counters must show
 252 torch._int_mm calls per generated step and no fallback, otherwise the run stops without saving that batch.
 
-  python aime24_b_int8_thinking.py --w8a8 <dir> --seeds 0 1 2 3 --out results/aime24_b_int8_think_ctx32768
+Usage (config D):
+  python aime24_d_int8_fp32experts_thinking.py --w8a8 <dir> --experts <experts dir> --seeds 0 1 2 3
 """
 
 import argparse

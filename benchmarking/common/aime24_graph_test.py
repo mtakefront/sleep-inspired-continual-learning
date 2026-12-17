@@ -29,6 +29,7 @@ from pathlib import Path
 import torch
 
 import aime24_bench as ab
+import w8a8_int_mm
 from w8a8_int_mm_smoke_local import kernel_class
 
 
@@ -186,7 +187,7 @@ def main():
     R = {"question_id": args.id, "gold": q["gold"], "prompt_tokens": P, "max_new_tokens": args.max_new_tokens,
          "static_cache_len": P + args.max_new_tokens, "experts": {k: exp[k] for k in ("dir", "experts.pt_sha256")},
          "gpu": torch.cuda.get_device_name(0), "torch": torch.__version__, "settings": "no-thinking, greedy, batch 1",
-         "w8a8_int_mm.py_sha256": ab.sha256_file(Path("w8a8_int_mm.py")), "configs": {}}
+         "w8a8_int_mm.py_sha256": ab.sha256_file(Path(w8a8_int_mm.__file__)), "configs": {}}
 
     for cfg in args.configs:
         t0 = time.time()
