@@ -116,7 +116,7 @@ A teacher and student share the same frozen model weights. The teacher operates 
 | Learning to Imitate (LTI) | Continue a sampled teacher prefix and optimize a reward combining semantic agreement and token-level similarity. |
 | Combined objective | 0.5 × GKD loss + 0.5 × imitation loss (default). |
 
-The default training setup targets 3,200 examples across 100 steps of 32 problems, with AdamW and a learning rate of 1e-4. Teacher outputs that explicitly refer to the privileged solution are filtered and replaced before training. Checkpoints enable interrupted runs to resume.
+The default training setup targets 3,200 examples across 100 steps of 32 problems, with AdamW and a learning rate of 1e-4 (the paper's 5e-6 did not reduce the loss in our first run). Teacher outputs that explicitly refer to the privileged solution are filtered and replaced before training. Checkpoints enable interrupted runs to resume.
 
 Implementation: [`training/sleep_stage1.py`](training/sleep_stage1.py).
 
@@ -203,11 +203,26 @@ The general BF16 evaluator also supports Stage 1 checkpoints, enabling the inter
 
 Accuracy measures exact normalized integer answer correctness, using the final boxed answer. Missing answers are incorrect. Truncation tracks responses that reach the generation limit without completing normally. TTFT is time to first token, TPOT is average time per subsequent output token, and E2E latency is end-to-end generation time. Timing excludes model loading, warm-up and validation. The two environments must be interpreted separately because they differ in token budget, batching, sampling implementation and timing scope.
 
+### Comparison with the paper's setup
+
+Compared with the experimental setup in Table 2 of *Language Models Need Sleep* (presentation slide 7):
+
+| Setting | Paper | This project |
+| --- | --- | --- |
+| Model | Qwen3-1.7B and Qwen3-8B | Qwen3-4B |
+| Benchmarks | AIME24, AIME25, HMMT25 | AIME24; AIME25 evaluator available, no final scores |
+| Scoring | Average of 16 attempts (avg@16) | 1 attempt per problem (local); 4 seeds (Explorer) |
+| Compared against | Base, SFT, GRPO, OPSD | Base model |
+| Training data | Not specified | DeepScaleR |
+| Learning rate | 5e-6 | 1e-4 (5e-6 did not reduce the loss) |
+
+Different models and scoring protocols limit direct numerical comparison with the paper.
+
 ## Experimental results
 
 ### 1. Local benchmark — fixed generation budget
 
-*Source: final project presentation, results slide 12. AIME24, 30 problems, one attempt per problem, 6,144 new tokens.*
+*Source: final project presentation, slide 8. AIME24, 30 problems, one attempt per problem, 6,144 new tokens.*
 
 | Metric | BF16 Base | BF16 Stage 2 | W8A8 Base | W8A8 Stage 2 |
 | --- | ---: | ---: | ---: | ---: |
@@ -239,11 +254,11 @@ W8A8 reduced peak memory by 38.8% for the base checkpoint and 37.8% for Stage 2 
 
 ### 2. Explorer HPC — longer-context benchmark
 
-*Source: Yogesh Satish Jethani's Explorer runs, four seeds per configuration (120 responses each); also final project presentation, results slide 13. Accuracy, truncation and mean output tokens use all four seeds; throughput is for one seed. The per-seed outputs of these runs are not committed to this repository.*
+*Source: Yogesh Satish Jethani's Explorer runs, four seeds per configuration (120 responses each); also final project presentation, slide 9. Accuracy, truncation and mean output tokens use all four seeds; throughput is for one seed. The per-seed outputs of these runs are not committed to this repository.*
 
 | Metric | BF16 Base | BF16 Stage 1 | BF16 Stage 2 | W8A8 Base | W8A8 Stage 2 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Accuracy (avg@4, four seeds, %) ↑ | 72.5 | 75.0 | 73.0 | 72 | 74 |
+| Accuracy (avg@4, four seeds, %) ↑ | 72.5 | 75.0 | 73.3 | 72 | 74 |
 | Truncation (%) ↓ | 5.8 (7/120) | 2.5 (3/120) | 3.33 (4/120) | 6.67 (8/120) | 5 (6/120) |
 | Mean output tokens ↓ | 14,371 | 11,189 | 9,971 | 14,790 | 10,857 |
 | Time per 30 problems (min) ↓ | 121.7 | 109.0 | 105.0 | 138.3 | 131.9 |
